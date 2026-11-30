@@ -216,6 +216,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   (1,500 men / 1,200 women) is flagged, never blocked. `profileContext()` folds maintenance and the
   current target in, so every prompt knows whether the user is cutting and by how much.
 - **The goal weight comes from The Howler Pack when it's set there.** The Pack saves it on the phone as `pack_goal_lb` (JSON, shared origin). `withPackGoal(p)` folds it into the profile at the two `estimateTargets` call sites, so `estimateTargets` itself stays pure. When the Pack has a goal, Fuel's own goal box is read-only ("set in the Howler Pack").
+- **Protein ideas / Recovery protein** (Chris, Nov 30, 2026). `renderProteinIdeas()` runs in `render()` on today only: a card when you're 15 g+ short of the protein target, or after any workout today (then titled "Recovery protein" with 15–40 g snack-sized ideas). `proteinIdeaFoods` takes up to 2 of your own recent foods (★) and fills from `QUICK_FOODS`, ranked by protein per calorie; tapping one opens the normal `renderProductCard` in a sheet, so nothing logs until Add. The Howler Pack links to `#protein` (handled on open and on `hashchange`), which lands on this card or toasts "Protein is on track today ✓".
 - **The training profile is context, not a plan.** `profileContext()` is injected into every AI
   prompt. The old hardcoded "training for a half marathon" line is gone — do not put personal
   assumptions in prompt text; they belong in Settings where the user can change them.

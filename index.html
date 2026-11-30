@@ -96,6 +96,11 @@
   .workout-strip b { white-space: nowrap; }
   .workout-strip svg { width: 18px; height: 18px; color: var(--move); flex: none; }
   .workout-strip b { color: var(--move); font-weight: 700; }
+  /* Protein ideas: today's gap and a few foods sized to it; a recovery line after a workout */
+  #protein-ideas .card { margin-top: 12px; }
+  .pi-head { font-weight: 800; font-size: 16px; } .pi-sub { font-size: 13px; color: var(--ink-mid); margin: 4px 0 8px; line-height: 1.45; }
+  .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .pi-item .pn { font-weight: 700; font-size: 14px; } .pi-item .ps { font-size: 12px; color: var(--ink-low); } .pi-item .pp { font-weight: 800; color: var(--protein); white-space: nowrap; font-size: 14px; }
   .seg.wide { width: 100%; } .seg.wide button { flex: 1; padding: 0 8px; }
   .seg.tight button { padding: 0 5px; font-size: 13px; }
   .icon-btn { min-width: 44px; min-height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-mid); }
@@ -319,6 +324,7 @@
     <div id="drive-bar"></div>
     <section class="card summary" id="summary" aria-live="polite"></section>
     <div id="workout-strip" class="workout-strip hidden"></div>
+    <div id="protein-ideas"></div>
     <div id="day-ai"></div>
     <section id="log"></section>
   </section>
@@ -837,7 +843,7 @@ function profileContext() {
 /* =====================================================================
    4. Rendering — log view
    ===================================================================== */
-function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
+function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderProteinIdeas(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
 
 function renderHeader() {
   const lbl = $('date-label'); clear(lbl);
@@ -934,6 +940,41 @@ function renderDayAI() {
   const btn = el('button', { class: 'link-btn', type: 'button' }, svgIcon(ICON.spark, 18), label);
   btn.addEventListener('click', () => summarizeDay(date, out, btn));
   box.append(out, btn);
+}
+/* ---------- Protein ideas (Chris, Nov 30, 2026: "ideas for what I might do to increase protein") ----------
+   Today only. Shows when you're 15 g+ short of the protein target, or after any workout today
+   (then as "Recovery protein": a 20–40 g snack). Ideas come from your own frequent foods first
+   (★), then the built-in list, ranked by protein per calorie. Tapping one opens the usual
+   adjust-and-add card; nothing is logged until you add it. The Howler Pack links here as #protein. */
+function proteinIdeaFoods(gap, snack) {
+  const seen = new Set(), out = [];
+  const mine = recentFoods(40).filter(f => f.per && (f.per.kcal || 0) > 0).map(f => ({ f, p: (f.per.protein || 0) * (f.servings || 1), k: (f.per.kcal || 0) * (f.servings || 1), mine: true }));
+  const quick = QUICK_FOODS.map(f => ({ f, p: f.per.protein || 0, k: f.per.kcal || 1, mine: false }));
+  const fits = x => x.p >= (snack ? 15 : 10) && x.p / x.k >= 0.08 && (!snack || x.p <= 40);
+  const rank = x => x.p / x.k + (x.p > gap + 15 ? -0.05 : 0);
+  const take = (list, n) => list.filter(fits).sort((a, b) => rank(b) - rank(a)).forEach(x => { const k = x.f.name.toLowerCase(); if (out.length < n && !seen.has(k)) { seen.add(k); out.push(x); } });
+  take(mine, 2); take(quick, 4);
+  return out;
+}
+function renderProteinIdeas() {
+  const box = $('protein-ideas'); clear(box);
+  if (state.date !== AZ.today() || state.view === 'insights') return;
+  const T = state.settings.targets, target = Number(T.protein) || 0; if (!target) return;
+  const got = dayTotals(entriesFor(state.date)).protein, gap = Math.round(target - got), mv = dayMovement(state.date), trained = mv.n > 0;
+  if (gap < 15 && !(trained && gap > 0)) return;
+  const ideas = proteinIdeaFoods(gap, trained); if (!ideas.length) return;
+  const card = el('section', { class: 'card protein-card' },
+    el('div', { class: 'pi-head', text: trained ? '💪 Recovery protein' : '🥩 Protein ideas' }),
+    el('div', { class: 'pi-sub', text: (trained ? 'You moved ' + mv.minutes + ' min today. A 20–30 g protein snack in the next hour or two helps your muscles recover. ' : '') + 'You\'re ' + gap + ' g short of today\'s ' + fmtG(target) + ' g.' }));
+  const list = el('div', { class: 'pi-list' });
+  ideas.forEach(x => list.appendChild(el('button', { class: 'pi-item', type: 'button', onclick: () => {
+      const s = openSheet({ title: x.f.name, sub: 'Adjust the portion, then add it' }), holder = el('div'); s.body.appendChild(holder);
+      renderProductCard(holder, x.f, { source: x.mine ? (x.f.source || 'quick') : 'quick', barcode: x.f.barcode, defaultServings: x.mine ? x.f.servings : undefined, onAdded: () => closeSheet() }); } },
+    el('div', {}, el('div', { class: 'pn', text: (x.mine ? '★ ' : '') + x.f.name }), el('div', { class: 'ps', text: (x.f.serving && x.f.serving.label ? x.f.serving.label + ' · ' : '') + fmtK(x.k) + ' kcal' })),
+    el('div', { class: 'pp', text: 'P ' + fmtG(Math.round(x.p)) + ' g' }))));
+  card.appendChild(list);
+  if (ideas.some(x => x.mine)) card.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: '★ = something you eat often.' }));
+  box.appendChild(card);
 }
 function renderWorkoutStrip() {
   const box = $('workout-strip'); clear(box);
@@ -3108,9 +3149,13 @@ function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
   AI.init();
-  if (Howlers.connected()) Howlers.refresh(false).then(() => { renderWorkoutStrip(); if (state.view === 'insights') renderInsights(); }).catch(() => {});
+  if (Howlers.connected()) Howlers.refresh(false).then(() => { renderWorkoutStrip(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }).catch(() => {});
+  // The Howler Pack's "recovery snack" link lands here: show today's protein ideas
+  const proteinLink = () => { if (location.hash !== '#protein') return; try { history.replaceState(null, '', location.pathname); } catch (e) {} state.date = AZ.today(); if (state.view !== 'log') showView('log'); render();
+    setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
+  proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, AZ, Store, Howlers, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, AZ, Store, renderProteinIdeas, proteinIdeaFoods, Howlers, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
