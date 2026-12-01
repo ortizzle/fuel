@@ -26,7 +26,7 @@
     --line: rgba(23,42,69,.10); --line-strong: rgba(23,42,69,.22);
     --btn-bg: #172a45; --btn-ink: #fffcf7;
     --accent: #8a5a2b; --accent-ink: #fffcf7;
-    --track: #e9e2d4; --grid: #e6dfd1; --axis: #cdc4b3; --bar: #5d6f91; --move: #5d6f91; --burn: #3f9142;
+    --track: #e9e2d4; --grid: #e6dfd1; --axis: #cdc4b3; --bar: #5d6f91; --move: #5d6f91; --burn: #3f9142; --earn: #2f6f3a; --earn-ink: #2f6f3a; --earn-bg: #e4efe3; --earn-line: #9cc79f;
     --protein: #b8302f; --carbs: #a37a00; --fat: #4257d9; --fiber: #2f8a4e;
     --danger: #c0392b; --ok: #2e8b57; --warn: #b7791f;
     --shadow: 0 1px 2px rgba(23,42,69,.05), 0 6px 20px rgba(23,42,69,.06);
@@ -41,7 +41,7 @@
       --line: rgba(241,233,220,.10); --line-strong: rgba(241,233,220,.22);
       --btn-bg: #d2a06f; --btn-ink: #1c1208;
       --accent: #d2a06f; --accent-ink: #1c1208;
-      --track: #263450; --grid: #24324c; --axis: #37476a; --bar: #8fa3c7; --move: #8fa3c7; --burn: #5cc168;
+      --track: #263450; --grid: #24324c; --axis: #37476a; --bar: #8fa3c7; --move: #8fa3c7; --burn: #5cc168; --earn: #2f7d45; --earn-ink: #5cc168; --earn-bg: #14301f; --earn-line: #2f7d45;
       --protein: #d9455e; --carbs: #bd8b1f; --fat: #7488ff; --fiber: #3aae6c;
       --danger: #ff6b5f; --ok: #4cc98a; --warn: #f0b73a;
       --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
@@ -54,7 +54,7 @@
     --line: rgba(241,233,220,.10); --line-strong: rgba(241,233,220,.22);
     --btn-bg: #d2a06f; --btn-ink: #1c1208;
     --accent: #d2a06f; --accent-ink: #1c1208;
-    --track: #263450; --grid: #24324c; --axis: #37476a; --bar: #8fa3c7; --move: #8fa3c7; --burn: #5cc168;
+    --track: #263450; --grid: #24324c; --axis: #37476a; --bar: #8fa3c7; --move: #8fa3c7; --burn: #5cc168; --earn: #2f7d45; --earn-ink: #5cc168; --earn-bg: #14301f; --earn-line: #2f7d45;
     --protein: #d9455e; --carbs: #bd8b1f; --fat: #7488ff; --fiber: #3aae6c;
     --danger: #ff6b5f; --ok: #4cc98a; --warn: #f0b73a;
     --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
@@ -66,7 +66,7 @@
     --line: rgba(23,42,69,.10); --line-strong: rgba(23,42,69,.22);
     --btn-bg: #172a45; --btn-ink: #fffcf7;
     --accent: #8a5a2b; --accent-ink: #fffcf7;
-    --track: #e9e2d4; --grid: #e6dfd1; --axis: #cdc4b3; --bar: #5d6f91; --move: #5d6f91; --burn: #3f9142;
+    --track: #e9e2d4; --grid: #e6dfd1; --axis: #cdc4b3; --bar: #5d6f91; --move: #5d6f91; --burn: #3f9142; --earn: #2f6f3a; --earn-ink: #2f6f3a; --earn-bg: #e4efe3; --earn-line: #9cc79f;
     --protein: #b8302f; --carbs: #a37a00; --fat: #4257d9; --fiber: #2f8a4e;
     --danger: #c0392b; --ok: #2e8b57; --warn: #b7791f;
     --shadow: 0 1px 2px rgba(23,42,69,.05), 0 6px 20px rgba(23,42,69,.06);
@@ -120,11 +120,26 @@
   .summary { display: grid; grid-template-columns: 124px 1fr; gap: 16px; align-items: center; }
   @media (max-width: 340px) { .summary { grid-template-columns: 1fr; justify-items: center; } }
   .ring-wrap { position: relative; width: 124px; height: 124px; }
+  .ring-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .ring-cap { font-size: 11.5px; color: var(--ink-dim); text-align: center; line-height: 1.35; } .ring-cap b { color: var(--accent); } .ring-cap .earned { color: var(--earn-ink); font-weight: 700; }
   .ring-wrap svg { width: 124px; height: 124px; display: block; }
   .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1; }
   .ring-center .big { font-size: 27px; font-weight: 800; letter-spacing: -.02em; }
   .ring-center .small { font-size: 11px; color: var(--ink-dim); margin-top: 5px; }
   .ring-center .rem { font-size: 12px; font-weight: 600; color: var(--ink-mid); margin-top: 5px; }
+  .ring-center .status { font-size: 11.5px; font-weight: 800; margin-top: 6px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .ring-center .status.mid { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .ring-center .status.ok { color: var(--earn-ink); background: var(--earn-bg); } .ring-center .status.over { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .move-card { margin: 10px 0 0; border-radius: 16px; background: var(--earn-bg); border: 1px solid var(--earn-line); overflow: hidden; }
+  .move-card.hidden { display: none; }
+  .move-head { width: 100%; display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; min-height: 52px; padding: 8px 14px; background: none; border: 0; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .move-head svg { width: 20px; height: 20px; color: var(--earn-ink); }
+  .move-head .mt { font-weight: 700; font-size: 14px; } .move-head .ms { display: block; font-size: 12px; color: var(--ink-dim); font-weight: 500; margin-top: 2px; }
+  .move-head .mk { font-size: 20px; font-weight: 800; color: var(--earn-ink); white-space: nowrap; } .move-head .mk small { font-size: 11px; font-weight: 700; margin-left: 3px; }
+  .move-head .chev { color: var(--ink-dim); transition: transform .2s; font-size: 18px; } .move-card.open .move-head .chev { transform: rotate(90deg); }
+  .move-body { padding: 0 10px 10px; display: none; } .move-card.open .move-body { display: block; }
+  .move-body .wk { background: var(--surface); margin-top: 6px; }
+  .move-body .src { font-size: 11.5px; color: var(--ink-dim); margin: 8px 4px 0; }
   .macros { display: flex; flex-direction: column; gap: 9px; width: 100%; }
   .macro { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 4px; align-items: baseline; font-size: 13px; }
   .macro .lbl { grid-column: 1; grid-row: 1; font-weight: 600; color: var(--ink-mid); display: inline-flex; align-items: center; gap: 6px; }
@@ -323,7 +338,7 @@
     </div>
     <div id="drive-bar"></div>
     <section class="card summary" id="summary" aria-live="polite"></section>
-    <div id="workout-strip" class="workout-strip hidden"></div>
+    <div id="workout-strip" class="move-card hidden"></div>
     <div id="protein-ideas"></div>
     <div id="day-ai"></div>
     <section id="log"></section>
@@ -855,32 +870,40 @@ function renderHeader() {
   }
 }
 
-function ringSVG(pct, outPct) {
-  const size = 124, stroke = 10;
+// Moving earns room (Chris, Dec 1, 2026, prototype B): the dial's full circle is today's allowance,
+// the calorie target plus half the estimated burn (EAT_BACK; estimates run high). The stretch beyond
+// the target is drawn deep green ("earned by moving"); intake fills clockwise in brass; past the
+// allowance a red arc overlays from the top, sized to the overage. This replaces the earlier
+// two-ring, never-net design at Chris's request.
+const EAT_BACK = 0.5;
+function ringSVG(inK, target, earned) {
+  const size = 124, stroke = 12, allow = target + earned;
   const svg = svgEl('svg', { viewBox: '0 0 ' + size + ' ' + size, 'aria-hidden': 'true' });
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, cx = size / 2;
   svg.appendChild(svgEl('circle', { cx, cy: cx, r, fill: 'none', stroke: 'var(--track)', 'stroke-width': stroke }));
-  const fill = Math.min(1, Math.max(0, pct));
+  if (!(allow > 0)) return svg;
+  if (earned > 0) svg.appendChild(svgEl('path', { class: 'earn', d: arcBetween(cx, cx, r, target / allow, 1), fill: 'none', stroke: 'var(--earn)', 'stroke-width': stroke }));
+  const pct = inK / allow, fill = Math.min(1, Math.max(0, pct));
+  const tick = () => { if (!(earned > 0)) return; const a = target / allow * 2 * Math.PI, ri = r - stroke / 2 - 2, ro = r + stroke / 2 + 2;
+    svg.appendChild(svgEl('line', { class: 'tick', x1: (cx + ri * Math.sin(a)).toFixed(2), y1: (cx - ri * Math.cos(a)).toFixed(2), x2: (cx + ro * Math.sin(a)).toFixed(2), y2: (cx - ro * Math.cos(a)).toFixed(2), stroke: 'var(--ink)', 'stroke-width': 2, 'stroke-linecap': 'round' })); };
   if (fill > 0) svg.appendChild(svgEl('circle', { class: 'in', cx, cy: cx, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': stroke, 'stroke-dasharray': (fill * c) + ' ' + c, 'stroke-linecap': 'round', transform: 'rotate(-90 ' + cx + ' ' + cx + ')' }));
-  // Over target: a red arc overlays the ring from the top, clockwise, sized to the overage itself
-  // — 25% over paints red across a quarter of the ring — so how far over reads straight off the
-  // dial instead of the whole ring flipping color at a fixed line.
   const over = Math.max(0, pct - 1);
   if (over > 0) {
     const of = Math.min(1, over);
     if (of >= 1) svg.appendChild(svgEl('circle', { class: 'over', cx, cy: cx, r, fill: 'none', stroke: 'var(--danger)', 'stroke-width': stroke }));
     else svg.appendChild(svgEl('path', { class: 'over', d: arcFromTop(cx, cx, r, of, false), fill: 'none', stroke: 'var(--danger)', 'stroke-width': stroke, 'stroke-linecap': 'round' }));
   }
-  // Energy out rides inside energy in, on the same scale (the calorie target) but run the other
-  // way round the dial: intake climbs clockwise from the top, burn falls away counter-clockwise,
-  // so the gap between the two ends is the day's deficit. The center stays intake; nothing nets.
-  const r2 = r - stroke - 3, s2 = 6;
-  svg.appendChild(svgEl('circle', { cx, cy: cx, r: r2, fill: 'none', stroke: 'var(--track)', 'stroke-width': s2 }));
-  const f2 = Math.min(1, Math.max(0, outPct || 0));
-  if (f2 >= 1) svg.appendChild(svgEl('circle', { class: 'out', cx, cy: cx, r: r2, fill: 'none', stroke: 'var(--move)', 'stroke-width': s2 }));
-  else if (f2 > 0) svg.appendChild(svgEl('path', { class: 'out', d: arcFromTop(cx, cx, r2, f2, true), fill: 'none', stroke: 'var(--move)', 'stroke-width': s2, 'stroke-linecap': 'round' }));
+  tick();   // where the plain target ends and the room moving earned begins
   return svg;
 }
+// A clockwise arc between two fractions of the circle, measured from 12 o'clock.
+function arcBetween(cx, cy, r, f0, f1) {
+  const pt = f => { const a = Math.min(0.9999, Math.max(0, f)) * 2 * Math.PI; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+  const [x0, y0] = pt(f0), [x1, y1] = pt(f1), large = (f1 - f0) > 0.5 ? 1 : 0;
+  return 'M ' + x0.toFixed(2) + ' ' + y0.toFixed(2) + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2);
+}
+// Today's room: the target, plus half the burn when there's a burn figure.
+function dayAllowance(T, mv) { const earned = mv && mv.kcal > 0 ? Math.round(mv.kcal * EAT_BACK) : 0; return { target: Number(T.kcal) || 0, earned, allow: (Number(T.kcal) || 0) + earned }; }
 // An arc from 12 o'clock covering a fraction of the circle, clockwise or counter-clockwise.
 function arcFromTop(cx, cy, r, frac, ccw) {
   const a = Math.min(0.9999, Math.max(0, frac)) * 2 * Math.PI, dir = ccw ? -1 : 1;
@@ -910,14 +933,17 @@ function renderSummary() {
   const entries = entriesFor(state.date);
   const t = dayTotals(entries); const T = state.settings.targets;
   const mv = dayMovement(state.date);
-  // Intake against the target; the burn is drawn as its own ring and never changes these numbers.
-  const pct = T.kcal > 0 ? t.kcal / T.kcal : 0, outPct = T.kcal > 0 ? mv.kcal / T.kcal : 0;
-  const remaining = Math.round(T.kcal - t.kcal);
+  // At a glance (Chris, Dec 1, 2026): am I on target, covered by moving, or over? The center is what's left of today's room.
+  const A = dayAllowance(T, mv), remaining = Math.round(A.allow - t.kcal);
+  // Three states in Chris's words: a deficit (ideal: at or under the target, which already holds the goal's deficit),
+  // on target (into the room moving earned), or over.
+  const status = !A.target ? null : t.kcal <= A.target ? ['ok', '✓ Deficit'] : t.kcal <= A.allow ? ['mid', 'On target'] : ['over', 'Over'];
   const center = el('div', { class: 'ring-center' },
-    el('div', { class: 'big', text: fmtK(t.kcal) }),
-    el('div', { class: 'small', text: 'of ' + fmtK(T.kcal) + ' kcal' }),
-    el('div', { class: 'rem', text: remaining >= 0 ? fmtK(remaining) + ' left' : fmtK(-remaining) + ' over', style: remaining < 0 ? 'color:var(--danger)' : '' }));
-  const ring = el('div', { class: 'ring-wrap', title: mv.kcal ? fmtK(t.kcal) + ' in · ' + (mv.estimated ? '~' : '') + fmtK(mv.kcal) + ' out' : null }, ringSVG(pct, outPct), center);
+    el('div', { class: 'big', text: fmtK(Math.abs(remaining)), style: remaining < 0 ? 'color:var(--danger)' : '' }),
+    el('div', { class: 'small', text: (remaining >= 0 ? 'left of ' : 'over ') + fmtK(A.allow) }),
+    status ? el('div', { class: 'status ' + status[0], text: status[1] }) : null);
+  const ring = el('div', { class: 'ring-col' }, el('div', { class: 'ring-wrap', title: fmtK(t.kcal) + ' eaten · target ' + fmtK(A.target) + (A.earned ? ' + ' + fmtK(A.earned) + ' earned by moving' : '') }, ringSVG(t.kcal, A.target, A.earned), center),
+    el('div', { class: 'ring-cap' }, el('b', { text: fmtK(t.kcal) }), ' eaten', el('br'), fmtK(A.target), A.earned ? el('span', { class: 'earned', text: ' + ' + fmtK(A.earned) + ' moving' }) : ' target'));
   const macros = el('div', { class: 'macros' });
   for (const [key, label] of [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat'], ['fiber', 'Fiber']]) macros.appendChild(macroRow(key, label, t[key], Number(T[key]) || 0));
   box.append(ring, macros);
@@ -976,20 +1002,26 @@ function renderProteinIdeas() {
   if (ideas.some(x => x.mine)) card.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: '★ = something you eat often.' }));
   box.appendChild(card);
 }
+// The Move card (Chris, Dec 1, 2026): deep green, collapsed by default, total burn on its face.
+// Tap to see each workout. Half the burn is what widens today's ring (see EAT_BACK).
 function renderWorkoutStrip() {
   const box = $('workout-strip'); clear(box);
   const m = dayMovement(state.date);
   const connected = Howlers.connected() && !!Howlers.cache();
   if (!m.n && !connected) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
-  box.appendChild(svgIcon(ICON[KIND_ICON[m.kinds[0]]] || ICON.run, 18));
-  if (!m.n) { box.appendChild(el('span', { text: 'Rest day' })); return; }
-  const line = el('span');
-  // The blue figure is the inner ring's number; minutes and the workouts follow it.
-  if (m.kcal) line.append(el('b', { class: 'out', text: (m.estimated ? '~' : '') + fmtK(m.kcal) + ' out' }), ' · Moved ' + m.minutes + ' min · ' + movementLine(m, false));
-  else line.append(el('b', { text: 'Moved ' + m.minutes + ' min' }), ' · ' + movementLine(m, true));
-  if (m.source === 'howlers') line.append(' · from ' + Howlers.name());
-  box.appendChild(line);
+  box.classList.remove('hidden'); box.classList.toggle('open', !!(m.n && state.moveOpen));
+  const icon = svgIcon(ICON[KIND_ICON[m.kinds[0]]] || ICON.run, 20);
+  if (!m.n) { box.appendChild(el('div', { class: 'move-head' }, icon, el('span', { class: 'mt', text: 'Rest day' }), el('span'), el('span'))); return; }
+  const A = dayAllowance(state.settings.targets, m);
+  const sub = m.n + ' workout' + (m.n > 1 ? 's' : '') + (A.earned ? ' · +' + fmtK(A.earned) + ' added to today' : m.kcal ? '' : ' · add your weight in Settings to count burn') + (m.source === 'howlers' ? ' · from ' + Howlers.name() : '');
+  const head = el('button', { class: 'move-head', type: 'button', 'aria-expanded': String(!!state.moveOpen), onclick: () => { state.moveOpen = !state.moveOpen; renderWorkoutStrip(); } },
+    icon, el('span', { class: 'mt' }, 'Moved ' + m.minutes + ' min', el('span', { class: 'ms', text: sub })),
+    m.kcal ? el('span', { class: 'mk' }, (m.estimated ? '~' : '') + fmtK(m.kcal), el('small', { text: 'out' })) : el('span'),
+    el('span', { class: 'chev', 'aria-hidden': 'true', text: '›' }));
+  const body = el('div', { class: 'move-body' });
+  m.items.forEach(w => body.appendChild(workoutCard(w)));
+  if (m.kcal) body.appendChild(el('div', { class: 'src', text: (m.estimated ? 'Burn is an estimate. ' : '') + 'Half of it (' + fmtK(A.earned) + ') widens today\'s ring, since burn estimates usually run high.' }));
+  box.append(head, body);
 }
 function workoutCard(w) {
   const k = workoutKcal(w);

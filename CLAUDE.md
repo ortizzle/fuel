@@ -187,7 +187,18 @@ letters always sit beside the numbers so identity never depends on colour alone.
   family, but `--ok` already means confidence-badge-correct, a different concept that happens to
   render near this card. Adding a new token beat reusing one that already meant something else,
   which is exactly how `--bar`/`--move` collided in the first place.
-- **Energy out is blue (`--move`), energy in is brass, and nothing nets.** `ringSVG(pct, outPct)`
+- **The Log ring: moving earns room (Chris, Dec 1, 2026, prototype B + a green Move card).** This replaces the
+  two-ring, never-net design described in the next bullet, at Chris's explicit request ("at a glance I just want to see
+  if I'm on target, consuming more than I should, or at a deficit"). `dayAllowance(T, mv)`: today's room is the calorie
+  target plus `EAT_BACK` (0.5) × the day's burn, half because burn estimates run high; no burn figure (no weight on
+  file) adds nothing. `ringSVG(inK, target, earned)` draws one ring on that scale: the stretch past the target in deep
+  green (`--earn`), intake in brass, a tick where the plain target ends, and the red overlay past the room. The center is
+  what's left (or over) with one status: **✓ Deficit** (at or under the target, which already holds the goal's deficit),
+  **On target** (into the earned room), **Over**. Under the ring: "1,844 eaten / 1,626 + 392 moving". The workout strip
+  is now the **Move card** (`#workout-strip.move-card`): deep green (`--earn-bg` / `--earn-line` / `--earn-ink`),
+  collapsed by default (`state.moveOpen`, not persisted), minutes and total burn on its face, the workouts inside.
+  Insights and `computeStats` still judge intake against the plain target. Test: `fuel-ring-test.js`.
+- (Before Dec 1, 2026) **Energy out is blue (`--move`), energy in is brass, and nothing nets.** `ringSVG(pct, outPct)`
   draws two rings on one scale (the calorie target): intake clockwise from the top, burn
   counter-clockwise from the top, so the gap between the two ends is the deficit. The center and
   every target check in `computeStats` are intake (`totals.kcal`); `out` and `net` ride along per
