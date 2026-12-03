@@ -1779,6 +1779,7 @@ const GOAL_MODES = [['steady', 'Steady loss', -500], ['faster', 'Faster loss', -
 // estimateTargets stays pure: callers pass a profile with the Pack's goal folded in.
 function packGoalLb() { try { const v = Number(JSON.parse(localStorage.getItem('pack_goal_lb'))); return v > 50 && v < 500 ? v : 0; } catch (e) { return 0; } }
 function withPackGoal(p) { const g = packGoalLb(); return g ? Object.assign({}, p, { goalLb: g }) : p; }
+const PROTEIN_CAP = 0.30;
 function estimateTargets(p) {
   p = p || {};
   const w = Number(p.weightLb) || 0, h = Number(p.heightIn) || 0, a = Number(p.age) || 0;
@@ -1789,19 +1790,22 @@ function estimateTargets(p) {
   let target = (mode[0] === 'custom' || !maintenance) ? Math.round(Number(p.kcalCustom) || 0) : maintenance + mode[2];
   if (!(target > 0)) target = maintenance || 0;
   const floor = p.sex === 'f' ? 1200 : 1500;
-  // Protein first: 0.8 g per lb of goal weight when there is one, else 0.7 g per lb — high
-  // enough to hold muscle on a cut — kept between 100 g and 40% of calories. Fat takes a
-  // quarter of calories with a 40 g floor; carbs are what is left; fiber scales with calories.
-  const base = Number(p.goalLb) > 0 ? 0.8 * Number(p.goalLb) : 0.7 * w;
-  const cap = Math.min(220, 0.40 * target / 4);
+  // Protein first: 0.7 g per lb of goal weight when there is one (about 1.5 g/kg, inside the
+  // 1.2–1.6 g/kg most cut guidance gives), else 0.6 g per lb of current weight — kept between
+  // 100 g and 30% of calories. It was 0.8 g/lb capped at 40% until Chris, Dec 3, 2026: on a
+  // ~1,600 kcal day the cap bound and asked for 163 g, too much to reach inside the deficit.
+  // Fat takes a quarter of calories with a 40 g floor; carbs are what is left; fiber scales with calories.
+  const base = Number(p.goalLb) > 0 ? 0.7 * Number(p.goalLb) : 0.6 * w;
+  const cap = Math.min(220, PROTEIN_CAP * target / 4);
   const protein = target ? Math.round(Math.max(Math.min(base, cap), Math.min(100, cap))) : 0;
+  const proteinWhy = !target ? '' : base >= cap ? Math.round(PROTEIN_CAP * 100) + '% of calories, the most this target holds' : base < Math.min(100, cap) ? 'a 100 g floor' : Number(p.goalLb) > 0 ? '0.7 g per lb of goal weight' : '0.6 g per lb';
   const fat = target ? Math.round(Math.max(0.25 * target / 9, 40)) : 0;
   const carbs = target ? Math.max(50, Math.round((target - protein * 4 - fat * 9) / 4)) : 0;
   const fiber = target ? Math.max(25, Math.round(14 * target / 1000)) : 0;
   const pct = target ? { protein: protein * 4 / target, carbs: carbs * 4 / target, fat: fat * 9 / target } : { protein: 0, carbs: 0, fat: 0 };
   return { bmr: bmr ? Math.round(bmr) : null, maintenance, target, floor, belowFloor: target > 0 && target < floor,
     deficit: maintenance ? maintenance - target : null, weeklyLb: maintenance ? (maintenance - target) * 7 / 3500 : null,
-    targets: { kcal: target, protein, carbs, fat, fiber }, pct, activity: act, mode };
+    targets: { kcal: target, protein, carbs, fat, fiber }, proteinWhy, pct, activity: act, mode };
 }
 function movementAverage(days) {
   const today = AZ.today(); let total = 0;
@@ -1860,7 +1864,7 @@ function openTargetsSheet() {
     if (est.target) {
       const T = est.targets;
       rows.append(
-        row('protein', 'Protein', T.protein, est.pct.protein, (Number(withPackGoal(P).goalLb) > 0 ? '0.8 g per lb of goal weight' : '0.7 g per lb') + ' — the lever that holds on to muscle while you cut, and the most filling macro.'),
+        row('protein', 'Protein', T.protein, est.pct.protein, est.proteinWhy.charAt(0).toUpperCase() + est.proteinWhy.slice(1) + ' — the lever that holds on to muscle while you cut, and the most filling macro.'),
         row('fat', 'Fat', T.fat, est.pct.fat, 'A quarter of calories, never under 40 g — the floor for hormones and for meals that actually satisfy.'),
         row('carbs', 'Carbs', T.carbs, est.pct.carbs, 'What is left after protein and fat. Fuel for the rides, and the first place to trim when a day runs over.'),
         row('fiber', 'Fiber', T.fiber, 0, '14 g per 1,000 kcal, at least 25 — fullness on fewer calories.'));
