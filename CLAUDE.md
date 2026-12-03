@@ -99,7 +99,10 @@ letters always sit beside the numbers so identity never depends on colour alone.
   conditional on reversing, which sounds reasonable but is not what it feels like to use: press
   the same button twice and the second press silently jumps by a whole number again, which
   reads as broken once you notice it. One rule, no direction-dependent special case, is the
-  right design here — don't reintroduce the reversal-only version. Typing a value directly, or
+  right design here — don't reintroduce the reversal-only version. The one exception is the
+  edges: a whole step that would run past `min` or `max` takes the quarter step instead (Chris,
+  Dec 3, 2026: a scanned belVita at 1 serving went straight to 0.05 on the first −, because
+  1 − 1 = 0 clamped to the product card's 0.05 floor). So 1 → 0.75 → 0.5; 3 → 2 as before. Typing a value directly, or
   even clearing the box to empty (still routes through `change`), resets `pressed` to false, so
   the next button press starts fresh at a whole step. `focus` selects all the text so typing
   overwrites rather than appends; commit is on `change` (fires on blur), matching `kcalIn` in

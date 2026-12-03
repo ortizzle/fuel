@@ -528,7 +528,10 @@ function stepper({ value, step = 1, fineStep = 0.25, min = 0.25, max = 50, onCha
     // to get you in the neighborhood fast. Every press after that is a quarter step, in
     // either direction — reversing to correct an overshoot is exactly as fine as continuing,
     // so there is one rule to learn, not a different one depending on which way you last went.
-    set(v + dir * (pressed ? fineStep : step));
+    // A whole step that would run past the floor or ceiling takes a quarter step instead:
+    // from 1 serving, − would land on 0 and clamp to the minimum (1 → 0.05 in one tap).
+    const whole = v + dir * step;
+    set(v + dir * (pressed || whole < min || whole > max ? fineStep : step));
     pressed = true;
   };
   display.addEventListener('focus', () => display.select());
