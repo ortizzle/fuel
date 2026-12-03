@@ -153,6 +153,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   `{kind, minutes, ...}` first (no `kcal` of their own), so `workoutKcal()` runs identically for
   both sources and a Howlers day gets the same weight-based MET estimate a native workout of that
   kind and length would. No weight on file still means no invented number, same as native.
+- **Pack workouts bring their own calories** (Chris, Dec 3, 2026: two Peloton Tread walks Peloton put at 489 and 334 kcal showed ~207 each, and the ring said +104 while the Move card said +219). `readPack` copies `detail.kcal` into each item (`kcal`), `dayMovement` passes it on, and `workoutKcal` uses it as-is (no ~); only items with none fall back to the MET estimate. The cache carries `v: 2`, so an older Pack cache without calories is re-read on the next open. Promoting an item (`openMoveSheet` prefill, its sibling items, `importFromHowlers`) keeps the number. After the boot-time Pack refresh, `renderSummary()` runs too, so the ring's earned room always matches the Move card. Test: `fuel-packkcal-test.js`.
 - **A Howlers item becomes editable by becoming native, not by Howlers becoming writable.**
   `dayMovement()`'s Howlers items now carry `id: 'wk_howl_' + date + '_' + h.type + '_' + i` —
   the exact id `importFromHowlers()` would give the same entry — plus `date` and

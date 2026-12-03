@@ -831,13 +831,13 @@ function dayMovement(date) {
   }
   const hs = Howlers.connected() && Howlers.cache() ? Howlers.forDate(date) : [];
   if (hs.length) {
-    // Howlers items carry no kcal of their own, so workoutKcal() always falls through to the
-    // same weight-based MET estimate a native workout of the same kind and minutes would get —
-    // it was never missing data, just never asked for here. The id matches what
+    // Pack items carry the calories Peloton (or the person) recorded, and workoutKcal() uses them as-is
+    // (Chris, Dec 3, 2026: two Tread walks Peloton put at 489 and 334 kcal showed ~207 each). Items with
+    // none, and everything from the old Howlers, fall back to the weight-based MET estimate. The id matches what
     // importFromHowlers() would generate for the same entry, so tapping one into existence
     // here and bulk-importing later can never double up.
     const items = hs.map((h, i) => ({ id: 'wk_howl_' + date + '_' + h.type + '_' + i, date, source: 'howlers',
-      kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes, miles: h.miles }));
+      kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes, miles: h.miles, kcal: h.kcal || 0 }));
     const sum = sumWorkouts(items);
     return { n: hs.length, minutes: sum.minutes, kcal: sum.kcal, estimated: sum.estimated, kinds: Array.from(new Set(items.map(it => it.kind))), source: 'howlers', items };
   }
@@ -1039,7 +1039,7 @@ function workoutCard(w) {
   // the first time — tapping it opens the sheet pre-filled rather than editing nothing.
   const saved = !!state.data.records[w.id];
   // With a calorie figure the minutes join the detail line; without one they take the big slot.
-  const bits = [k && w.minutes ? w.minutes + ' min' : null, w.miles ? fmtG(w.miles) + ' mi' : null, w.output ? fmtK(w.output) + ' kJ' : null, w.avgHr ? w.avgHr + ' bpm' : null, w.time || null, saved ? null : 'from The Howlers'].filter(Boolean);
+  const bits = [k && w.minutes ? w.minutes + ' min' : null, w.miles ? fmtG(w.miles) + ' mi' : null, w.output ? fmtK(w.output) + ' kJ' : null, w.avgHr ? w.avgHr + ' bpm' : null, w.time || null, saved ? null : 'from ' + Howlers.name()].filter(Boolean);
   const meta = el('div', { class: 'meta' });
   bits.forEach((b, i) => { meta.append(el('span', { text: b + (i < bits.length - 1 ? ' ·' : '') })); if (i < bits.length - 1) meta.append(' '); });
   const right = k ? [el('div', { class: 'out', text: (k.estimated ? '~' : '') + fmtK(k.kcal) }), el('div', { class: 'outl', text: 'kcal out' })]
@@ -1637,7 +1637,7 @@ function openMoveSheet(id, prefill) {
   const outIn = numInput({ value: w && w.output ? String(w.output) : '', 'aria-label': 'Output kJ', inputmode: 'numeric', placeholder: 'optional' });
   // Howlers never carries its own calorie figure, so this stays blank on purpose — the estimate
   // below still shows, and typing a real number (from a watch, say) is exactly the point.
-  const kcalIn = numInput({ value: w && w.kcal ? String(w.kcal) : '', 'aria-label': 'Calories', inputmode: 'numeric', placeholder: 'optional' });
+  const kcalIn = numInput({ value: w && w.kcal ? String(w.kcal) : pf && pf.kcal ? String(pf.kcal) : '', 'aria-label': 'Calories', inputmode: 'numeric', placeholder: 'optional' });
   const dateIn = el('input', { type: 'date', value: w ? w.date : pf ? pf.date : state.date, 'aria-label': 'Date' });
   const timeIn = el('input', { type: 'time', value: w ? w.time : (state.date === AZ.today() ? AZ.timeHM() : '07:00'), 'aria-label': 'Time' });
   const noteIn = el('textarea', { class: 'plain', placeholder: 'Sets and reps, how it felt, anything for later', 'aria-label': 'Note' }); noteIn.value = w ? w.note : '';
@@ -1677,7 +1677,7 @@ function openMoveSheet(id, prefill) {
       (Howlers.forDate(date) || []).forEach((h, i) => {
         const sid = 'wk_howl_' + date + '_' + h.type + '_' + i;
         if (sid !== pf.id && !state.data.records[sid] && (h.minutes > 0 || h.miles > 0)) {
-          addWorkout({ id: sid, date, time: '07:00', kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes || 0, miles: h.miles || null, source: 'howlers' }, true);
+          addWorkout({ id: sid, date, time: '07:00', kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes || 0, miles: h.miles || null, kcal: h.kcal || null, source: 'howlers' }, true);
         }
       });
       saveData();
@@ -1761,7 +1761,7 @@ async function importPelotonFile(file) {
 function importFromHowlers() {
   const c = Howlers.cache(); if (!c || !c.byDate) return { added: 0, already: 0 };
   const list = [];
-  for (const [date, ws] of Object.entries(c.byDate)) ws.forEach((h, i) => { if (h.minutes > 0 || h.miles > 0) list.push({ id: 'wk_howl_' + date + '_' + h.type + '_' + i, date, time: '07:00', kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes || 0, miles: h.miles || null, source: 'howlers' }); });
+  for (const [date, ws] of Object.entries(c.byDate)) ws.forEach((h, i) => { if (h.minutes > 0 || h.miles > 0) list.push({ id: 'wk_howl_' + date + '_' + h.type + '_' + i, date, time: '07:00', kind: howlerKind(h.type, h), title: h.label, minutes: h.minutes || 0, miles: h.miles || null, kcal: h.kcal || null, source: 'howlers' }); });
   return importWorkouts(list);
 }
 
@@ -1950,10 +1950,10 @@ const Howlers = {
     const byDate = {}; let count = 0;
     recs.filter(r => r.type === 'workout' && r.member === me && r.date && Number(r.min) > 0 && r.act !== 'meditate').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach(w => {
       const d = w.detail || {}, kind = d.cls === 'bootcamp' ? 'strength' : w.act === 'tread' ? (d.cls ? (d.cls === 'run' ? 'run' : 'walk') : Number(d.mph) >= 4.5 ? 'run' : 'walk') : (this.PACK_KIND[w.act] || 'other');
-      (byDate[w.date] = byDate[w.date] || []).push({ type: 'pack_' + w.act, kind, label: w.title || (this.PACK_LABEL[w.act] || String(w.act)) + (d.cls && this.PACK_CLS[d.cls] ? ' ' + this.PACK_CLS[d.cls] : ''), miles: Number(d.miles) || 0, minutes: Number(w.min) || 0, run: kind === 'run' });
+      (byDate[w.date] = byDate[w.date] || []).push({ type: 'pack_' + w.act, kind, label: w.title || (this.PACK_LABEL[w.act] || String(w.act)) + (d.cls && this.PACK_CLS[d.cls] ? ' ' + this.PACK_CLS[d.cls] : ''), miles: Number(d.miles) || 0, minutes: Number(w.min) || 0, kcal: Number(d.kcal) || 0, run: kind === 'run' });
       count++;
     });
-    return { fetchedAt: Date.now(), source: 'pack', gistId: cfg.gistId, playerId: me, players, byDate, count, legacyCount: 0 };
+    return { v: 2, fetchedAt: Date.now(), source: 'pack', gistId: cfg.gistId, playerId: me, players, byDate, count, legacyCount: 0 };
   },
   async readLegacy(cfg) {
     const st = await this.fetchGist(cfg, 'howlers-data.json', 'The Howlers');
@@ -1972,7 +1972,7 @@ const Howlers = {
   async refresh(force) {
     const cfg = this.config(); if (!cfg) return null;
     const c = this.cache();
-    if (!force && c && c.source === cfg.source && c.gistId === cfg.gistId && c.playerId === (cfg.playerId || c.playerId) && Date.now() - c.fetchedAt < 30 * 60000) return c;
+    if (!force && c && c.source === cfg.source && (c.source !== 'pack' || c.v === 2) && c.gistId === cfg.gistId && c.playerId === (cfg.playerId || c.playerId) && Date.now() - c.fetchedAt < 30 * 60000) return c;
     let out;
     if (cfg.source === 'pack') {
       out = await this.readPack(cfg);
@@ -3191,7 +3191,8 @@ function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
   AI.init();
-  if (Howlers.connected()) Howlers.refresh(false).then(() => { renderWorkoutStrip(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }).catch(() => {});
+  if (Howlers.connected()) Howlers.refresh(false).then(() => { renderSummary(); renderWorkoutStrip(); renderProteinIdeas();   // the ring too: its earned room comes from the same workouts
+  if (state.view === 'insights') renderInsights(); }).catch(() => {});
   // The Howler Pack's "recovery snack" link lands here: show today's protein ideas
   const proteinLink = () => { if (location.hash !== '#protein') return; try { history.replaceState(null, '', location.pathname); } catch (e) {} state.date = AZ.today(); state.proteinOpen = true; if (state.view !== 'log') showView('log'); render();
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
