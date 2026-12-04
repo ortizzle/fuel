@@ -135,6 +135,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   front as a group, recency order intact within both groups, because `Array.prototype.sort` is
   spec-stable. Do this reorder in `draw()`, not inside `recentFoods()` itself — other callers
   (`openAddSheet`'s existence check) want plain recency, not a time-of-day opinion.
+- **Plain foods use reference numbers; only the weight is a guess** (Chris, Dec 4, 2026: two chicken breast estimates came back at 25 and 36 g protein per 100 g, against about 31). `parseEstimate` runs every item through `applyPlainRef`: if `plainFoodRef(name)` matches `PLAIN_FOODS` (per-100 g USDA SR Legacy values, cooked) and the item has `grams`, its numbers are recomputed from the weight, `ref` names the food, and the card shows "✓ USDA values for chicken breast · only the weight is estimated". `PLAIN_PREP` skips anything prepared (fried, breaded, sauced, in a dish) and raw meat, and items with `from_label` (read off a Nutrition Facts label) are left alone. Watch the regex for substrings: `pie` matched "piece" and `tender` matched "tenderloin" until they got word boundaries. Test: `fuel-plainref-test.js`.
 - **Editing an entry re-remembers the product** behind its barcode, otherwise the next scan
   hands back the numbers you just corrected.
 - **Restore merges, never overwrites.** Newest `updatedAt` wins and tombstones are

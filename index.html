@@ -265,6 +265,7 @@
   .result-item input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: var(--ink); }
   .result-item .rname { font-weight: 600; line-height: 1.2; }
   .result-item .rportion { font-size: 13px; color: var(--ink-dim); }
+  .result-item .rref { font-size: 12px; color: var(--ok); margin-top: 2px; }
   .result-item .rk { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
   .conf { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 6px; margin-left: 6px; border: 1px solid var(--line-strong); color: var(--ink-dim); vertical-align: middle; }
   .conf.high { color: var(--ok); border-color: var(--ok); } .conf.low { color: var(--warn); border-color: var(--warn); }
@@ -1204,7 +1205,8 @@ function renderEstimateResults(container, result, { source, onAdded, barcode, wh
     list.appendChild(el('div', { class: 'result-item' }, cb,
       el('div', {},
         el('div', { class: 'rname' }, it.name, el('span', { class: 'conf ' + it.confidence, text: it.confidence })),
-        el('div', { class: 'rportion', text: it.portion + (it.grams ? ' · ~' + fmtK(it.grams) + ' g' : '') })),
+        el('div', { class: 'rportion', text: it.portion + (it.grams ? ' · ~' + fmtK(it.grams) + ' g' : '') }),
+        it.ref ? el('div', { class: 'rref', text: '✓ USDA values for ' + it.ref + ' · only the weight is estimated' }) : null),
       el('div', {}, kcalEl, macEl),
       el('div', { class: 'rstep' }, el('span', { text: 'Portion ×' }), st)));
   }
@@ -1227,7 +1229,7 @@ function renderEstimateResults(container, result, { source, onAdded, barcode, wh
   addBtn.addEventListener('click', () => {
     const sel = items.filter(i => i.checked);
     const landed = stamp ? stamp.date : state.date;
-    for (const it of sel) addEntry({ name: it.name, source, barcode: barcode || null, servings: it.servings, meal, context, date: stamp ? stamp.date : undefined, time: stamp ? stamp.time : undefined, serving: { label: it.portion, grams: it.grams }, per: it.per, note: it.confidence === 'low' ? 'low-confidence estimate' : '' });
+    for (const it of sel) addEntry({ name: it.name, source, barcode: barcode || null, servings: it.servings, meal, context, date: stamp ? stamp.date : undefined, time: stamp ? stamp.time : undefined, serving: { label: it.portion, grams: it.grams }, per: it.per, note: it.ref ? 'USDA values for ' + it.ref + ', weight estimated' : it.confidence === 'low' ? 'low-confidence estimate' : '' });
     if (landed !== state.date) state.date = landed;
     if (barcode && sel.length === 1) FoodDB.rememberProduct({ name: sel[0].name, brand: '', barcode, serving: { label: sel[0].portion, grams: sel[0].grams }, per: sel[0].per, per100: null, image: null, source: 'photo' });
     render();
@@ -1365,8 +1367,9 @@ function buildPrompt({ text, hasImage }) {
     'If a Nutrition Facts label or package is shown, read the label exactly for one labeled serving, name the product, and set confidence to "high". ' +
     'If nothing edible is present, return an empty items array and explain briefly in notes. ' +
     'Keep names short (at most 5 words). Be conservative rather than generous.\n\n' +
+    'For a plain single-ingredient food (chicken breast, salmon, eggs, rice, a banana), always give its cooked, edible weight in grams and name it plainly, with "with skin" when the skin is on. Set from_label to true only when the numbers were read from a Nutrition Facts label.\n\n' +
     'Respond with ONLY valid JSON — no markdown fences, no commentary — in exactly this shape:\n' +
-    '{"items":[{"name":"string","portion":"string such as 1 cup (150 g)","grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"confidence":"low" or "medium" or "high"}],"notes":"one short sentence of caveats"}';
+    '{"items":[{"name":"string","portion":"string such as 1 cup (150 g)","grams":number or null,"from_label":boolean,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"confidence":"low" or "medium" or "high"}],"notes":"one short sentence of caveats"}';
 }
 function dayPrompt(date) {
   const es = entriesFor(date); const t = dayTotals(es); const T = state.settings.targets; const isToday = date === AZ.today(); const mv = dayMovement(date);
@@ -1404,6 +1407,49 @@ function parseJSONLoose(raw) {
   if (a >= 0 && b > a) t = t.slice(a, b + 1);
   return JSON.parse(t);
 }
+/* ---------- Plain-food reference values (Chris, Dec 4, 2026) ----------
+   Two chicken breast estimates came back at 25 g and 36 g protein per 100 g; the real figure is about 31.
+   For a plain single-ingredient food with a gram weight, the model only guesses the weight and the
+   numbers come from these per-100 g USDA (SR Legacy) values. Anything prepared (fried, breaded, sauced,
+   in a dish) or raw meat is left as the model estimated it. ---------- */
+const PLAIN_PREP = /fried|bread|batter|crisp|crust|sauce|glaze|teriyaki|bbq|barbecue|buffalo|parm|nugget|tenders?\b|strips?\b|wing|salad|sandwich|wrap|burrito|taco|bowl|soup|stew|curry|stir|casserole|pasta|pizza|\bpie\b|smoothie|shake|bar\b|chip|cake|bread|muffin|cookie|butter|honey|sweetened|flavou?r|vanilla|candied|dried|juice|raw\b/i;
+const PLAIN_FOODS = [
+  { re: /chicken breast/i, skin: { kcal: 197, protein: 29.8, carbs: 0, fat: 7.8, fiber: 0 }, kcal: 165, protein: 31.0, carbs: 0, fat: 3.6, fiber: 0, label: 'chicken breast' },
+  { re: /chicken thigh/i, skin: { kcal: 232, protein: 23.3, carbs: 0, fat: 14.7, fiber: 0 }, kcal: 209, protein: 26.0, carbs: 0, fat: 10.9, fiber: 0, label: 'chicken thigh' },
+  { re: /pork tenderloin/i, kcal: 143, protein: 26.2, carbs: 0, fat: 3.5, fiber: 0, label: 'pork tenderloin' },
+  { re: /salmon/i, kcal: 206, protein: 22.1, carbs: 0, fat: 12.4, fiber: 0, label: 'salmon' },
+  { re: /tilapia/i, kcal: 128, protein: 26.2, carbs: 0, fat: 2.7, fiber: 0, label: 'tilapia' },
+  { re: /shrimp|prawn/i, kcal: 99, protein: 24.0, carbs: 0.2, fat: 0.3, fiber: 0, label: 'shrimp' },
+  { re: /tuna.*(water|canned)|canned tuna/i, kcal: 116, protein: 25.5, carbs: 0, fat: 0.8, fiber: 0, label: 'tuna in water' },
+  { re: /^(hard[- ]?boiled |boiled |poached )?eggs?$/i, kcal: 155, protein: 12.6, carbs: 1.1, fat: 10.6, fiber: 0, label: 'egg' },
+  { re: /brown rice/i, kcal: 123, protein: 2.7, carbs: 25.6, fat: 1.0, fiber: 1.6, label: 'brown rice' },
+  { re: /^(steamed |cooked |plain )?(white |jasmine |basmati )?rice$/i, kcal: 130, protein: 2.7, carbs: 28.2, fat: 0.3, fiber: 0.4, label: 'white rice' },
+  { re: /black beans/i, kcal: 132, protein: 8.9, carbs: 23.7, fat: 0.5, fiber: 8.7, label: 'black beans' },
+  { re: /sweet potato/i, kcal: 90, protein: 2.0, carbs: 20.7, fat: 0.2, fiber: 3.3, label: 'sweet potato' },
+  { re: /^(baked |roasted )?potato(es)?$/i, kcal: 93, protein: 2.5, carbs: 21.2, fat: 0.1, fiber: 2.2, label: 'potato' },
+  { re: /broccoli/i, kcal: 35, protein: 2.4, carbs: 7.2, fat: 0.4, fiber: 3.3, label: 'broccoli' },
+  { re: /^bananas?$/i, kcal: 89, protein: 1.1, carbs: 22.8, fat: 0.3, fiber: 2.6, label: 'banana' },
+  { re: /^apples?$/i, kcal: 52, protein: 0.3, carbs: 13.8, fat: 0.2, fiber: 2.4, label: 'apple' },
+  { re: /avocado/i, kcal: 160, protein: 2.0, carbs: 8.5, fat: 14.7, fiber: 6.7, label: 'avocado' },
+  { re: /(plain|nonfat|non-fat).*greek yog|greek yog.*(plain|nonfat)/i, kcal: 59, protein: 10.2, carbs: 3.6, fat: 0.4, fiber: 0, label: 'plain nonfat Greek yogurt' },
+];
+function plainFoodRef(name) {
+  const n = String(name || '').trim().replace(/^(sliced|grilled|roasted|baked|steamed|boiled|cooked|plain|skinless|boneless|shredded|diced|chopped|fresh|whole|cubed)\s+/gi, '').trim();
+  const full = String(name || '');
+  if (PLAIN_PREP.test(full)) return null;
+  const f = PLAIN_FOODS.find(x => x.re.test(n) || x.re.test(full));
+  if (!f) return null;
+  const withSkin = f.skin && /with skin|skin[- ]on/i.test(full) && !/skinless|no skin/i.test(full);
+  const v = withSkin ? f.skin : f;
+  return { per100: { kcal: v.kcal, protein: v.protein, carbs: v.carbs, fat: v.fat, fiber: v.fiber }, label: f.label + (withSkin ? ' with skin' : '') };
+}
+function applyPlainRef(it) {
+  if (!it.grams || it.grams <= 0 || it.label) return it;
+  const ref = plainFoodRef(it.name);
+  if (!ref) return it;
+  const k = it.grams / 100, r = (x) => Math.round(x * k);
+  return Object.assign({}, it, { per: cleanPer({ kcal: r(ref.per100.kcal), protein: r(ref.per100.protein), carbs: r(ref.per100.carbs), fat: r(ref.per100.fat), fiber: r(ref.per100.fiber) }), ref: ref.label, guessed: it.per });
+}
 function parseEstimate(raw) {
   const obj = parseJSONLoose(raw);
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.items)) throw new Error('BAD_JSON');
@@ -1412,8 +1458,9 @@ function parseEstimate(raw) {
     portion: String((it && it.portion) || '1 serving').slice(0, 60),
     grams: it && it.grams != null && Number.isFinite(Number(it.grams)) ? Number(it.grams) : null,
     per: cleanPer({ kcal: it && it.kcal, protein: it && it.protein_g, carbs: it && it.carbs_g, fat: it && it.fat_g, fiber: it && it.fiber_g }),
-    confidence: ['low', 'medium', 'high'].includes(it && it.confidence) ? it.confidence : 'medium'
-  })).filter(it => it.per.kcal > 0 || it.per.protein > 0 || it.per.carbs > 0 || it.per.fat > 0);
+    confidence: ['low', 'medium', 'high'].includes(it && it.confidence) ? it.confidence : 'medium',
+    label: !!(it && it.from_label)
+  })).map(applyPlainRef).filter(it => it.per.kcal > 0 || it.per.protein > 0 || it.per.carbs > 0 || it.per.fat > 0);
   return { items, notes: String(obj.notes || '').slice(0, 300) };
 }
 /* ---------- Photo capture time ----------
@@ -3205,7 +3252,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, AZ, Store, renderProteinIdeas, proteinIdeaFoods, Howlers, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
