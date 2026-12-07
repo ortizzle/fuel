@@ -143,6 +143,8 @@
   .move-head .chev { color: var(--ink-dim); transition: transform .2s; font-size: 18px; } .move-card.open .move-head .chev { transform: rotate(90deg); }
   .move-body { padding: 0 10px 10px; display: none; } .move-card.open .move-body { display: block; }
   .move-body .wk { background: var(--surface); margin-top: 6px; }
+  .pack-ref { min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--earn-line); background: transparent; color: var(--earn-ink); font: 700 20px/1 inherit; cursor: pointer; } .pack-ref.spin { animation: packspin 1s linear infinite; } @keyframes packspin { to { transform: rotate(360deg); } }
+  .pack-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-dim); margin: 8px 4px 0; }
   .move-body .src { font-size: 11.5px; color: var(--ink-dim); margin: 8px 4px 0; }
   .macros { display: flex; flex-direction: column; gap: 9px; width: 100%; }
   .macro { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 4px; align-items: baseline; font-size: 13px; }
@@ -1018,6 +1020,17 @@ function renderProteinIdeas() {
 }
 // The Move card (Chris, Dec 1, 2026): deep green, collapsed by default, total burn on its face.
 // Tap to see each workout. Half the burn is what widens today's ring (see EAT_BACK).
+// Pack workouts without Settings (Chris, Dec 7, 2026): the Pack's copy on this phone first (instant), then the Gist when
+// it's 10+ minutes old or you tap ↻. Redraws the ring too: its earned room comes from the same workouts.
+function packRedraw() { renderSummary(); renderWorkoutStrip(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }
+function syncPack(force) { if (!Howlers.connected()) return Promise.resolve(); if (Howlers.refreshLocal()) packRedraw(); return Howlers.refresh(force).then(packRedraw); }
+function agoText(t) { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+function packRefreshBtn() {
+  const b = el('button', { class: 'pack-ref', type: 'button', 'aria-label': 'Refresh workouts from ' + Howlers.name(), text: '↻' });
+  b.addEventListener('click', e => { e.stopPropagation(); b.disabled = true; b.classList.add('spin');
+    syncPack(true).then(() => toast('Workouts up to date ✓')).catch(er => toast(String((er && er.message) || er))).finally(() => { b.disabled = false; b.classList.remove('spin'); }); });
+  return b;
+}
 function renderWorkoutStrip() {
   const box = $('workout-strip'); clear(box);
   const m = dayMovement(state.date);
@@ -1025,7 +1038,8 @@ function renderWorkoutStrip() {
   if (!m.n && !connected) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden'); box.classList.toggle('open', !!(m.n && state.moveOpen));
   const icon = svgIcon(ICON[KIND_ICON[m.kinds[0]]] || ICON.run, 20);
-  if (!m.n) { box.appendChild(el('div', { class: 'move-head' }, icon, el('span', { class: 'mt', text: 'Rest day' }), el('span'), el('span'))); return; }
+  const c = Howlers.cache(), when = c ? agoText(Math.max(c.fetchedAt || 0, c.localAt || 0)) : '';
+  if (!m.n) { box.appendChild(el('div', { class: 'move-head' }, icon, el('span', { class: 'mt' }, 'Rest day', connected ? el('span', { class: 'ms', text: 'Checked ' + Howlers.name() + ' ' + when }) : null), el('span'), connected ? packRefreshBtn() : el('span'))); return; }
   const A = dayAllowance(state.settings.targets, m);
   const sub = m.n + ' workout' + (m.n > 1 ? 's' : '') + (A.earned ? ' · +' + fmtK(A.earned) + ' added to today' : m.kcal ? '' : ' · add your weight in Settings to count burn') + (m.source === 'howlers' ? ' · from ' + Howlers.name() : '');
   const head = el('button', { class: 'move-head', type: 'button', 'aria-expanded': String(!!state.moveOpen), onclick: () => { state.moveOpen = !state.moveOpen; renderWorkoutStrip(); } },
@@ -1035,6 +1049,7 @@ function renderWorkoutStrip() {
   const body = el('div', { class: 'move-body' });
   m.items.forEach(w => body.appendChild(workoutCard(w)));
   if (m.kcal) body.appendChild(el('div', { class: 'src', text: (m.estimated ? 'Burn is an estimate. ' : '') + 'Half of it (' + fmtK(A.earned) + ') widens today\'s ring, since burn estimates usually run high.' }));
+  if (connected) body.appendChild(el('div', { class: 'pack-row' }, el('span', { text: 'From ' + Howlers.name() + ' · checked ' + when }), packRefreshBtn()));
   box.append(head, body);
 }
 function workoutCard(w) {
@@ -1996,9 +2011,17 @@ const Howlers = {
     const text = file.truncated ? await (await fetch(file.raw_url, { cache: 'no-store' })).text() : file.content;
     return JSON.parse(text || '{}');
   },
+  // The Pack's own copy on this phone (same origin, `pack_data`): instant, offline, and it already holds whatever was just
+  // logged there, synced or not (Chris, Dec 7, 2026: "more easily pull howler data, without going to settings").
+  packLocal() { try { const d = JSON.parse(localStorage.getItem('pack_data') || 'null'); return d && d.records ? d.records : null; } catch (e) { return null; } },
   async readPack(cfg) {
-    const st = await this.fetchGist(cfg, 'howler-pack.json', 'The Howler Pack');
-    const recs = Object.values(st.records || {}).filter(r => r && !r.deleted);
+    const st = await this.fetchGist(cfg, 'howler-pack.json', 'The Howler Pack'), all = Object.assign({}, this.packLocal() || {});
+    // newest wins, the same rule the Pack syncs by, so a workout logged on another phone shows before this phone's Pack opens
+    for (const [id, r] of Object.entries(st.records || {})) if (r && (!all[id] || (r.updatedAt || 0) > (all[id].updatedAt || 0))) all[id] = r;
+    return this.buildPack(cfg, all);
+  },
+  buildPack(cfg, all) {
+    const recs = Object.values(all).filter(r => r && !r.deleted);
     const players = recs.filter(r => r.type === 'member').sort((a, b) => (a.order || 9) - (b.order || 9)).map(m => ({ id: String(m.mid), name: String(m.name || m.mid) }));
     const me = cfg.playerId || (players[0] ? players[0].id : '');
     const byDate = {}; let count = 0;
@@ -2023,10 +2046,20 @@ const Howlers = {
     }
     return { fetchedAt: Date.now(), source: 'howlers', gistId: cfg.gistId, playerId: me, players, byDate, count };
   },
+  // Rebuild from the Pack's copy on this phone, no network: on open, and every time Fuel comes back to the front.
+  // Days that came from the original Howlers (types without the pack_ prefix) carry over from the last full read.
+  refreshLocal() {
+    const cfg = this.config(); if (!cfg || cfg.source !== 'pack' || !this.packLocal()) return false;
+    const c = this.cache(), before = c ? JSON.stringify(c.byDate) : '';
+    let out; try { out = this.buildPack(cfg, this.packLocal()); } catch (e) { return false; }
+    if (c && c.byDate) for (const [d, ws] of Object.entries(c.byDate)) if (!out.byDate[d] && ws.some(w => !String(w.type).startsWith('pack_'))) { out.byDate[d] = ws; out.count += ws.length; out.legacyCount += ws.length; }
+    out.fetchedAt = c && c.gistId === cfg.gistId ? c.fetchedAt : 0; out.localAt = Date.now();
+    Store.set('howlers_cache', out); return JSON.stringify(out.byDate) !== before;
+  },
   async refresh(force) {
     const cfg = this.config(); if (!cfg) return null;
     const c = this.cache();
-    if (!force && c && c.source === cfg.source && (c.source !== 'pack' || c.v === 2) && c.gistId === cfg.gistId && c.playerId === (cfg.playerId || c.playerId) && Date.now() - c.fetchedAt < 30 * 60000) return c;
+    if (!force && c && c.source === cfg.source && (c.source !== 'pack' || c.v === 2) && c.gistId === cfg.gistId && c.playerId === (cfg.playerId || c.playerId) && Date.now() - c.fetchedAt < 10 * 60000) return c;
     let out;
     if (cfg.source === 'pack') {
       out = await this.readPack(cfg);
@@ -3245,8 +3278,9 @@ function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
   AI.init();
-  if (Howlers.connected()) Howlers.refresh(false).then(() => { renderSummary(); renderWorkoutStrip(); renderProteinIdeas();   // the ring too: its earned room comes from the same workouts
-  if (state.view === 'insights') renderInsights(); }).catch(() => {});
+  syncPack(false).catch(() => {});
+  // Back to the front (say, after logging in the Pack): read its copy again, and the Gist if it's been 10 minutes
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPack(false).catch(() => {}); });
   // The Howler Pack's "recovery snack" link lands here: show today's protein ideas
   const proteinLink = () => { if (location.hash !== '#protein') return; try { history.replaceState(null, '', location.pathname); } catch (e) {} state.date = AZ.today(); state.proteinOpen = true; if (state.view !== 'log') showView('log'); render();
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
