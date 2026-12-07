@@ -143,7 +143,11 @@ letters always sit beside the numbers so identity never depends on colour alone.
 - **Claude summaries are records, not DOM.** `render()` rebuilds the whole log view on every
   date change and every edit, so anything that lives only in a local div is gone the moment
   you step to another day. Day summaries save as `sum_day_<date>` and range analyses as
-  `sum_range_<7|14|30>` — deterministic ids, so re-running overwrites instead of piling up.
+  `sum_range_<week|last|w4>_<first day>` — deterministic ids, so re-running overwrites instead of piling up, and an old
+  week's analysis can never show for a new week (Chris, Dec 7, 2026: "the last 7 days reflects 7 days from a long, long time ago"
+  — the old `sum_range_7` kept showing a weeks-old analysis). **Insights run on Monday–Sunday weeks like The Howler Pack**
+  (`INSIGHT_RANGES`, `insightsWindow`): This week (Monday to today), Last week, 4 weeks (from the Monday three weeks back), with
+  the dates shown under the switch.
   Each carries a `fingerprint` of what was actually summarized (entry count, rounded kcal,
   newest `updatedAt`, workout count); when it no longer matches, the card is marked stale
   rather than hidden. Summaries untouched for `SUMMARY_KEEP_DAYS` are pruned on the next save

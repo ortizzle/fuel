@@ -121,6 +121,7 @@
   .card + .card { margin-top: 12px; }
   .card h3 { font-size: 15px; font-weight: 700; }
   .card .sub { font-size: 13px; color: var(--ink-dim); margin-top: 2px; }
+  .ins-span { font-size: 13px; color: var(--ink-dim); text-align: center; margin: 8px 0 2px; }
   .summary { display: grid; grid-template-columns: 124px 1fr; gap: 16px; align-items: center; }
   @media (max-width: 340px) { .summary { grid-template-columns: 1fr; justify-items: center; } }
   .ring-wrap { position: relative; width: 124px; height: 124px; }
@@ -585,7 +586,7 @@ const EQUIPMENT_LABEL = Object.fromEntries(EQUIPMENT);
 const state = {
   date: AZ.today(),
   view: 'log',
-  insightsRange: 7,
+  insightsRange: 'week',
   data: Store.get('data', { records: {} }),
   settings: Object.assign({ targets: Object.assign({}, DEFAULT_TARGETS), scheme: 'system', model: 'claude-sonnet-5' }, Store.get('settings', {}) || {}),
   preview: !!window.FUEL_PREVIEW
@@ -738,7 +739,16 @@ function dayTotals(entries) {
    tells us when the food has moved on since. ---------- */
 const SUMMARY_KEEP_DAYS = 90;
 function daySummaryId(date) { return 'sum_day_' + date; }
-function rangeSummaryId(range) { return 'sum_range_' + range; }
+function rangeSummaryId(range, start) { return 'sum_range_' + range + '_' + start; }   // one analysis per window, so an old week's never shows for a new one
+// Insights run on Monday–Sunday weeks, like The Howler Pack (Chris, Dec 7, 2026): this week so far, last week, or the last 4 weeks.
+const INSIGHT_RANGES = [['week', 'This week'], ['last', 'Last week'], ['w4', '4 weeks']];
+function insightsWindow(key, today) {
+  const mon = AZ.addDays(today, -((AZ.weekday(today) + 6) % 7));
+  const [a, b] = key === 'last' ? [AZ.addDays(mon, -7), AZ.addDays(mon, -1)] : key === 'w4' ? [AZ.addDays(mon, -21), today] : [mon, today];
+  const days = []; for (let d = a; d <= b; d = AZ.addDays(d, 1)) days.push(d);
+  const short = d => AZ.pretty(d).replace(/^\w+, /, '');
+  return { key, a, b, days, span: AZ.pretty(a) + (a === b ? '' : ' – ' + AZ.pretty(b)), label: (INSIGHT_RANGES.find(x => x[0] === key) || ['', ''])[1], short: short(a) + (a === b ? '' : '–' + short(b)) };
+}
 function getSummary(id) { const r = state.data.records[id]; return r && r.type === 'summary' && !r.deleted ? r : null; }
 function dayFingerprint(date) {
   const es = entriesFor(date);
@@ -1412,7 +1422,7 @@ function rangePrompt(S, range) {
     weekdayAvgKcal: r(S.weekday), weekendAvgKcal: r(S.weekend),
     training: S.hasWorkouts ? { activeDays: S.training.active.n, restDays: S.training.rest.n, activeDayAvg: { kcal: r(S.training.active.kcal), protein: r(S.training.active.protein), carbs: r(S.training.active.carbs) }, restDayAvg: { kcal: r(S.training.rest.kcal), protein: r(S.training.rest.protein), carbs: r(S.training.rest.carbs) }, totalMinutes: r(S.movement.totalMinutes), minutesByKind: S.movement.byKind.map(b => ({ kind: b.label, minutes: r(b.minutes) })), activeDates: S.movement.days.filter(m => m.n).map(m => m.date) } : null
   };
-  return 'You are reviewing ' + range + ' days of a personal food and movement log (Arizona). The user wants to understand how and what they eat, not just the macros. Photo and text entries are estimates. ' + (S.anyOut ? 'kcal is intake, which the daily calorie target applies to; kcalOut is the estimated burn from logged movement and kcalNet is intake minus it — extra deficit, not room to eat. ' : '') + (profileContext() ? profileContext() + ' ' : '') + 'If "training" is present, compare fueling on active days vs rest days. Data (JSON):\n' + JSON.stringify(compact) +
+  return 'You are reviewing ' + range + ' of a personal food and movement log (Arizona). The user wants to understand how and what they eat, not just the macros. Photo and text entries are estimates. ' + (S.anyOut ? 'kcal is intake, which the daily calorie target applies to; kcalOut is the estimated burn from logged movement and kcalNet is intake minus it — extra deficit, not room to eat. ' : '') + (profileContext() ? profileContext() + ' ' : '') + 'If "training" is present, compare fueling on active days vs rest days. Data (JSON):\n' + JSON.stringify(compact) +
     '\n\nWrite for the user in second person. Be specific and grounded in these numbers, no generic advice, no medical claims. Respond with ONLY valid JSON, no markdown fences: {"headline":"one line, max 12 words","patterns":["3 to 5 observations about how and what they eat, each citing numbers"],"wins":["1 to 3 things going well"],"watchouts":["1 to 3 things to watch, each with a number"],"experiment":"one concrete thing to try next week"}';
 }
 function parseJSONLoose(raw) {
@@ -3122,10 +3132,11 @@ function xLabel(date, range) {
 }
 function renderInsights() {
   const box = $('insights'); clear(box);
-  const range = state.insightsRange || 7;
-  const today = AZ.today(); const days = []; for (let i = range - 1; i >= 0; i--) days.push(AZ.addDays(today, -i));
+  const key = INSIGHT_RANGES.some(x => x[0] === state.insightsRange) ? state.insightsRange : 'week';
+  const today = AZ.today(), W = insightsWindow(key, today), days = W.days, range = days.length;
   const S = computeStats(days);
-  box.appendChild(segControl([[7, 'Last 7 days'], [14, 'Last 14 days'], [30, 'Last 30 days']], range, (v) => { state.insightsRange = Number(v); renderInsights(); }, 'filters'));
+  box.appendChild(segControl(INSIGHT_RANGES, key, (v) => { state.insightsRange = v; renderInsights(); }, 'filters'));
+  box.appendChild(el('div', { class: 'sub ins-span', text: W.span + ' · ' + range + (range === 1 ? ' day' : ' days') }));
   if (!S.n) {
     box.appendChild(el('section', { class: 'card' }, el('div', { class: 'empty' }, el('h3', { text: 'Nothing logged in this range' }), el('p', { text: 'Log a few days and trends show up here. Settings can load two sample weeks to see how it looks.' }))));
     return;
@@ -3199,22 +3210,22 @@ function renderInsights() {
   // Analysis
   const c7 = el('section', { class: 'card' }, el('h3', { text: 'Analysis' }), el('div', { class: 'sub', text: 'Claude reads the numbers above and points out patterns. Nothing is sent but the aggregates.' }));
   const out = el('div');
-  const sid = rangeSummaryId(range), saved = getSummary(sid), fingerprint = rangeFingerprint(range, S, today);
+  const sid = rangeSummaryId(key, W.a), saved = getSummary(sid), fingerprint = rangeFingerprint(key, S, W.b);
   if (saved) {
     const r = saved.result || {};
     out.appendChild(renderAIBox({ headline: r.headline, lists: [['Patterns', r.patterns], ['Going well', r.wins], ['Watch', r.watchouts]],
       footer: r.experiment ? 'Try next week: ' + r.experiment : '',
-      stale: saved.fingerprint !== fingerprint ? 'These ' + range + ' days have moved since this — run it again for the current numbers.' : '',
+      stale: saved.fingerprint !== fingerprint ? 'More has been logged for ' + W.short + ' since this. Run it again for the current numbers.' : '',
       stamp: summaryStamp(saved) }));
   }
   const btn = el('button', { class: 'btn primary', type: 'button', text: saved ? 'Analyze again' : 'Analyze these ' + S.n + ' days', style: 'margin-top:12px' });
   btn.addEventListener('click', async () => {
     const st = el('div'); out.prepend(st); statusLine(st, 'Asking Claude…', 'busy'); btn.disabled = true;
     try {
-      const r = await AI.json(rangePrompt(S, range), { tier: 'quick' });
-      saveSummary(sid, { kind: 'range', range, endDate: today, fingerprint, model: currentModel(),
+      const r = await AI.json(rangePrompt(S, range + ' days (' + W.span + (key === 'week' ? ', this week so far' : key === 'last' ? ', last Monday-to-Sunday week' : ', the last four Monday-to-Sunday weeks') + ')'), { tier: 'quick' });
+      saveSummary(sid, { kind: 'range', range: key, startDate: W.a, endDate: W.b, fingerprint, model: currentModel(),
         result: { headline: r.headline || '', patterns: listOf(r.patterns), wins: listOf(r.wins), watchouts: listOf(r.watchouts), experiment: r.experiment ? String(r.experiment) : '' } });
-      if (state.view === 'insights' && (state.insightsRange || 7) === range) renderInsights(); else st.remove();
+      if (state.view === 'insights' && (state.insightsRange || 'week') === key) renderInsights(); else st.remove();
     } catch (e) {
       statusLine(st, aiErrorMessage(e), 'err');
       if (String(e && e.message) === 'NO_KEY') out.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'Open Settings', onclick: () => openSettings() }));
