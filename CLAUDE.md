@@ -132,9 +132,14 @@ letters always sit beside the numbers so identity never depends on colour alone.
   `recentFoods()` folds a per-food meal histogram (`meals: {mealKey: {count, lastAt}}`) into
   `topMeal` — the meal a food is logged under *most often*, ties broken by whichever happened more
   recently — and still returns its usual 40-by-recency. The Recent tab's `draw()` does the actual
-  boost: a stable `.sort()` keyed only on `topMeal === guessMeal()` pulls today's daypart to the
-  front as a group, recency order intact within both groups, because `Array.prototype.sort` is
-  spec-stable. Do this reorder in `draw()`, not inside `recentFoods()` itself — other callers
+  boost: a stable `.sort()` keyed on `topMeal === guessMeal()` pulls today's daypart to the
+  front as a group, because `Array.prototype.sort` is spec-stable. **Inside each group, repeats
+  come first** (Chris, Dec 11, 2026: "anything that is more than once, and like a snack, get
+  preference considering the frequency"): foods with `freq` ≥ 2 (times logged in the last
+  `RECENT_FREQ_DAYS`, 30) by `freq`, most first, ties by recency; one-offs follow by recency. The row
+  says "N× this month". **The list is at least the last 7 days** (`RECENT_WEEK`): every food eaten
+  in that week, and every repeat in the 30 days, is always included even past 40; other foods
+  only fill up to the limit. `recentFoods(1)` stays a cheap "anything at all?" check. Do this reorder in `draw()`, not inside `recentFoods()` itself — other callers
   (`openAddSheet`'s existence check) want plain recency, not a time-of-day opinion.
 - **Plain foods use reference numbers; only the weight is a guess** (Chris, Dec 4, 2026: two chicken breast estimates came back at 25 and 36 g protein per 100 g, against about 31). `parseEstimate` runs every item through `applyPlainRef`: if `plainFoodRef(name)` matches `PLAIN_FOODS` (per-100 g USDA SR Legacy values, cooked) and the item has `grams`, its numbers are recomputed from the weight, `ref` names the food, and the card shows "✓ USDA values for chicken breast · only the weight is estimated". `PLAIN_PREP` skips anything prepared (fried, breaded, sauced, in a dish) and raw meat, and items with `from_label` (read off a Nutrition Facts label) are left alone. Watch the regex for substrings: `pie` matched "piece" and `tender` matched "tenderloin" until they got word boundaries. Test: `fuel-plainref-test.js`.
 - **Editing an entry re-remembers the product** behind its barcode, otherwise the next scan

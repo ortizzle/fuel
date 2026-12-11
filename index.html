@@ -677,16 +677,18 @@ function foodKey(e) {
   return e.barcode ? 'b:' + e.barcode
     : 'n:' + String(e.name || '').trim().toLowerCase() + '|' + String(e.brand || '').trim().toLowerCase();
 }
+const RECENT_WEEK = 7, RECENT_FREQ_DAYS = 30;
 function recentFoods(limit) {
-  const byKey = new Map();
+  const byKey = new Map(), today = AZ.today(), freqFrom = AZ.addDays(today, -(RECENT_FREQ_DAYS - 1));
   for (const e of Object.values(state.data.records)) {
     if (!e || e.type !== 'entry' || e.deleted) continue;
-    const k = foodKey(e), at = e.createdAt || 0, seen = byKey.get(k);
+    const k = foodKey(e), at = e.createdAt || 0, seen = byKey.get(k), d = e.date || '', inFreq = d >= freqFrom ? 1 : 0;
     if (!seen) byKey.set(k, { key: k, name: e.name, brand: e.brand, barcode: e.barcode || null, source: e.source,
-      serving: e.serving, per: e.per, servings: e.servings, context: e.context, lastAt: at, count: 1, per100: null, image: null,
+      serving: e.serving, per: e.per, servings: e.servings, context: e.context, lastAt: at, lastDate: d, count: 1, freq: inFreq, per100: null, image: null,
       meals: { [e.meal]: { count: 1, lastAt: at } } });
     else {
-      seen.count++;
+      seen.count++; seen.freq += inFreq;
+      if (d > seen.lastDate) seen.lastDate = d;
       const mm = seen.meals[e.meal] || (seen.meals[e.meal] = { count: 0, lastAt: 0 });
       mm.count++; if (at > mm.lastAt) mm.lastAt = at;
       if (at > seen.lastAt) Object.assign(seen, { name: e.name, brand: e.brand, serving: e.serving, per: e.per,
@@ -702,7 +704,14 @@ function recentFoods(limit) {
     for (const [m, v] of Object.entries(f.meals)) { if (v.count > topCount || (v.count === topCount && v.lastAt > topAt)) { top = m; topCount = v.count; topAt = v.lastAt; } }
     f.topMeal = top;
   }
-  return foods.sort((a, b) => b.lastAt - a.lastAt).slice(0, limit || 40);
+  // Everything eaten in the last 7 days, and anything eaten twice or more in the last 30, always
+  // makes the list however long it gets; other foods only fill it up to the limit. Plain recency
+  // order — the Recent tab does its own ranking.
+  const weekFrom = AZ.addDays(today, -(RECENT_WEEK - 1)), cap = limit || 40;
+  foods.sort((a, b) => b.lastAt - a.lastAt);
+  if (limit === 1) return foods.slice(0, 1);
+  let room = cap - foods.filter(f => f.lastDate >= weekFrom || f.freq >= 2).length;
+  return foods.filter(f => f.lastDate >= weekFrom || f.freq >= 2 || room-- > 0);
 }
 function savedMeals() {
   return Object.values(state.data.records).filter(r => r && r.type === 'savedmeal' && !r.deleted)
@@ -2471,9 +2480,11 @@ function renderRecentTab(pane, switchTab) {
     const meals = savedMeals().filter(m => !q || m.name.toLowerCase().includes(q));
     // Same recency order within each group; foods usually eaten at this time of day just move
     // up as a group, so what is actually right now is not buried under whatever was logged last.
-    const currentMeal = guessMeal();
+    // Inside each group, foods eaten more than once in the last 30 days come first, most often
+    // first (ties by recency); one-offs follow in plain recency order.
+    const currentMeal = guessMeal(), rep = f => f.freq >= 2 ? f.freq : 0;
     const foods = recentFoods(40).filter(f => !q || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(q))
-      .sort((a, b) => (a.topMeal === currentMeal ? 0 : 1) - (b.topMeal === currentMeal ? 0 : 1));
+      .sort((a, b) => ((a.topMeal === currentMeal ? 0 : 1) - (b.topMeal === currentMeal ? 0 : 1)) || (rep(b) - rep(a)));
 
     if (meals.length) {
       body.appendChild(el('div', { class: 'note', style: 'margin:4px 0 6px', text: 'Saved meals' }));
@@ -2507,7 +2518,7 @@ function renderRecentTab(pane, switchTab) {
         const info = el('button', { type: 'button', class: 'qinfo', onclick: () => openFood(f) },
           el('div', {},
             el('div', { class: 'qn', text: f.name }),
-            el('div', { class: 'qs', text: (f.brand ? f.brand + ' · ' : '') + fmtServ(f.servings) + ' × ' + f.serving.label + (f.count > 1 ? '  ·  ' + f.count + '×' : '') })),
+            el('div', { class: 'qs', text: (f.brand ? f.brand + ' · ' : '') + fmtServ(f.servings) + ' × ' + f.serving.label + (f.freq > 1 ? '  ·  ' + f.freq + '× this month' : f.count > 1 ? '  ·  ' + f.count + '×' : '') })),
           el('div', { class: 'qk', text: fmtK(f.per.kcal * f.servings) + ' kcal' }));
         list.appendChild(el('div', { class: 'quick-item' }, cb, info));
       }
