@@ -162,9 +162,15 @@
 
   /* ---------- Log ---------- */
   .meal { margin-top: 16px; }
-  .meal-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 2px 6px; }
-  .meal-title { font-weight: 700; font-size: 15px; }
-  .meal-kcal { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  .meal-head { padding: 2px 2px 8px; }
+  .mh-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .meal-title { font-weight: 800; font-size: 19px; }
+  .meal-kcal { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .meal-kcal b { font-weight: 800; font-size: 19px; } .meal-kcal small { font-size: 12px; font-weight: 600; color: var(--ink-dim); margin-left: 3px; }
+  .mh-share { height: 6px; border-radius: 4px; background: var(--surface-3); margin: 6px 0 5px; overflow: hidden; }
+  .mh-share i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+  .mh-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 600; color: var(--ink-dim); }
+  .mh-sub .mac { margin: 0; }
   .entry { width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; min-height: 60px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); margin-bottom: 6px; }
   .entry:active { background: var(--surface-2); }
   .entry > div:first-child { min-width: 0; }
@@ -1102,9 +1108,14 @@ function renderLog() {
   for (const slot of timeline) {
     if (slot.workout) { log.appendChild(workoutCard(slot.workout)); continue; }
     const { mealKey, mealName, group } = slot.meal;
-    const kcal = group.reduce((s, e) => s + entryTotals(e).kcal, 0);
+    // The meal's subtotal is a heading in its own right (Chris, Dec 10, 2026, prototype C of three: "make the subtotals stand out"):
+    // name and calories as big as an entry's number, a brass bar for its share of the day's calorie target, and the meal's P / C / F.
+    const mt = dayTotals(group), kcal = mt.kcal, tk = Number(state.settings.targets.kcal) || 0, share = tk ? kcal / tk : 0;
     const section = el('section', { class: 'meal' },
-      el('div', { class: 'meal-head' }, el('span', { class: 'meal-title', text: mealName }), el('span', { class: 'meal-kcal', text: fmtK(kcal) + ' kcal' })));
+      el('div', { class: 'meal-head' },
+        el('div', { class: 'mh-row' }, el('span', { class: 'meal-title', text: mealName }), el('span', { class: 'meal-kcal' }, el('b', { text: fmtK(kcal) }), el('small', { text: 'kcal' }))),
+        tk ? el('div', { class: 'mh-share', role: 'img', 'aria-label': Math.round(share * 100) + '% of the day\'s calorie target' }, el('i', { style: 'width:' + Math.min(100, share * 100).toFixed(1) + '%' })) : null,
+        el('div', { class: 'mh-sub' }, tk ? el('span', { text: Math.round(share * 100) + '% of the day\'s target' }) : el('span'), macroText(mt, 1))));
     for (const e of group.slice().sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')) || (a.createdAt || 0) - (b.createdAt || 0))) {
       const tot = entryTotals(e);
       // Each piece is its own nowrap span so a long line breaks at a separator rather than

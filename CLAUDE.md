@@ -113,6 +113,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   a servings/portion field, so this is one shared component, not a per-screen choice — do not
   give one call site a different `step` without a reason; the four that existed before this were
   an accidental inconsistency, not a design.
+- **A meal's subtotal is a heading, not a footnote** (Chris, Dec 10, 2026: the breakfast subtotal was "a smaller font and unbolded compared to the entries"; prototype C of three, chosen over a bold header bar and a meal card with a total footer). `.meal-head` holds the meal name and its kcal at 19px / 800 (bigger than an entry's 17px), a brass `.mh-share` bar for its share of the plain calorie target (`state.settings.targets.kcal`, not the earned room), "N% of the day's target", and the meal's P / C / F through `macroText(dayTotals(group), 1)`. No target on file: no bar or %.
 - **Recents are derived, never stored** — `recentFoods()` folds the log by barcode, or by name
   plus brand when there is none. Saved meals are a second record type, `savedmeal`, so they
   inherit backup, restore-merge and tombstones. Everything that reads the log filters on
