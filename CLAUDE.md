@@ -128,6 +128,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   no stored `meal` of their own, hence the shared picker; they do carry their own `context`, hence
   no shared one for that. Checkboxes default unchecked — this is not the photo/description
   estimate flow's opt-out-what's-wrong pattern, it is opt-in on a list that can hold 40 rows.
+- **Sheets sit above the keyboard** (Chris, Dec 14, 2026: searching Recent down to one food left it under the keyboard, so he had to close the keyboard to tap it). Chrome on Android lays the keyboard *over* the page, and a `.sheet` pinned to the bottom and sized to its content shrinks behind it. `fitSheetToKeyboard(overlay, sheet)` (from `openSheet`, undone in `closeSheet`) fits the overlay to `visualViewport` while a keyboard covers 60+ px, and on the first focus of a text box locks the sheet's `min-height` at its current height, so a filtered list stays under the search box. The lock is not released on blur: tapping a row blurs the box, and shrinking then would make the tap miss. `interactive-widget=resizes-content` in the viewport meta was considered and rejected: it would lift the fixed `.capture-bar` over the keyboard elsewhere.
 - **Recent foods are reordered by daypart, never re-fetched or re-limited for it.**
   `recentFoods()` folds a per-food meal histogram (`meals: {mealKey: {count, lastAt}}`) into
   `topMeal` — the meal a food is logged under *most often*, ties broken by whichever happened more

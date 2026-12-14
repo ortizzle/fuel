@@ -245,7 +245,7 @@
 
   /* ---------- Sheets & modal ---------- */
   .sheet-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { width: 100%; max-width: 600px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--surface); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); box-shadow: var(--shadow); }
+  .sheet { width: 100%; max-width: 600px; max-height: 92vh; max-height: 92dvh; max-height: 92%; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--surface); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); box-shadow: var(--shadow); }
   .sheet-grip { width: 40px; height: 5px; border-radius: 3px; background: var(--line-strong); margin: 2px auto 10px; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .sheet-head h2 { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
@@ -1162,13 +1162,36 @@ function openSheet({ title, sub }) {
   overlay.appendChild(sheet);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
   document.body.appendChild(overlay);
-  currentSheet = { overlay, body, onClose: null };
+  currentSheet = { overlay, body, onClose: null, unfit: fitSheetToKeyboard(overlay, sheet) };
   return currentSheet;
+}
+// The on-screen keyboard (Chris, Dec 14, 2026: searching Recent down to one food left it under the keyboard). Phones slide the
+// keyboard over the page without resizing it, and a sheet is pinned to the bottom and sized to its content, so a short sheet
+// ended up behind the keyboard. The overlay now follows the visual viewport (the part of the screen you can see), so the
+// sheet sits on top of the keyboard; and while you type, the sheet keeps its height, so the list stays right under the box
+// instead of the sheet collapsing toward the keyboard as results narrow.
+function fitSheetToKeyboard(overlay, sheet) {
+  const vv = window.visualViewport;
+  const fit = () => {
+    if (!vv) return;
+    const covered = window.innerHeight - vv.height - vv.offsetTop > 60;   // a keyboard, not a toolbar wobble
+    overlay.style.top = covered ? vv.offsetTop + 'px' : '';
+    overlay.style.height = covered ? vv.height + 'px' : '';
+    overlay.style.bottom = covered ? 'auto' : '';
+  };
+  const hold = (e) => {
+    if (!e.target.matches || !e.target.matches('input, textarea')) return;
+    if (!sheet.style.minHeight) sheet.style.minHeight = 'min(' + sheet.offsetHeight + 'px, 92%)';
+  };
+  sheet.addEventListener('focusin', hold);
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+  return () => { if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } };
 }
 function closeSheet() {
   if (!currentSheet) return;
   const s = currentSheet; currentSheet = null;
   try { if (s.onClose) s.onClose(); } catch (e) {}
+  try { if (s.unfit) s.unfit(); } catch (e) {}
   s.overlay.remove();
 }
 function statusLine(container, text, kind) {
