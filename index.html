@@ -523,7 +523,10 @@ function macroText(per, mult, withFiber) {
   // carry the identity on their own wherever the colour cannot be relied on.
   const one = (cls, letter, v) => el('span', { class: cls }, el('b', { text: letter }), ' ' + fmtG(v));
   const parts = [one('p', 'P', per.protein * m), sep(), one('c', 'C', per.carbs * m), sep(), one('f', 'F', per.fat * m)];
-  if (withFiber && per.fiber) parts.push(sep(), one('fb', 'Fiber', per.fiber * m));
+  // withFiber: true spells it out (the product card has room); 'short' is Fb, for log rows and
+  // meal headers. Either way it shows only above zero: a database entry with no fiber on file
+  // stores 0, and "Fb 0" on every coffee would be noise and sometimes wrong.
+  if (withFiber && per.fiber >= 0.05) parts.push(sep(), one('fb', withFiber === 'short' ? 'Fb' : 'Fiber', per.fiber * m));
   return el('div', { class: 'mac' }, parts);
 }
 function stepper({ value, step = 1, fineStep = 0.25, min = 0.25, max = 50, onChange, format }) {
@@ -1124,7 +1127,7 @@ function renderLog() {
       el('div', { class: 'meal-head' },
         el('div', { class: 'mh-row' }, el('span', { class: 'meal-title', text: mealName }), el('span', { class: 'meal-kcal' }, el('b', { text: fmtK(kcal) }), el('small', { text: 'kcal' }))),
         tk ? el('div', { class: 'mh-share', role: 'img', 'aria-label': Math.round(share * 100) + '% of the day\'s calorie target' }, el('i', { style: 'width:' + Math.min(100, share * 100).toFixed(1) + '%' })) : null,
-        el('div', { class: 'mh-sub' }, tk ? el('span', { text: Math.round(share * 100) + '% of the day\'s target' }) : el('span'), macroText(mt, 1))));
+        el('div', { class: 'mh-sub' }, tk ? el('span', { text: Math.round(share * 100) + '% of the day\'s target' }) : el('span'), macroText(mt, 1, 'short'))));
     for (const e of group.slice().sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')) || (a.createdAt || 0) - (b.createdAt || 0))) {
       const tot = entryTotals(e);
       // Each piece is its own nowrap span so a long line breaks at a separator rather than
@@ -1139,7 +1142,7 @@ function renderLog() {
       bits.forEach((b, i) => { if (i < bits.length - 1) b.append(' ·'); meta.append(b); if (i < bits.length - 1) meta.append(' '); });
       section.appendChild(el('button', { class: 'entry', type: 'button', 'aria-label': 'Edit ' + e.name, onclick: () => openEditSheet(e.id) },
         el('div', {}, el('div', { class: 'name', text: e.name }), meta),
-        el('div', {}, el('div', { class: 'kcal', text: fmtK(tot.kcal) }), macroText(e.per, e.servings))));
+        el('div', {}, el('div', { class: 'kcal', text: fmtK(tot.kcal) }), macroText(e.per, e.servings, 'short'))));
     }
     log.appendChild(section);
   }
