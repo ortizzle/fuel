@@ -2,7 +2,7 @@
 // Navigations are network-first so a deploy lands immediately when online, and the last
 // good copy opens when offline. Cross-origin requests (Open Food Facts, USDA, Anthropic,
 // GitHub, fonts, the barcode decoder CDN) are never touched — they always go to the network.
-const VERSION = 'fuel-v2';
+const VERSION = 'fuel-v3';
 const SHELL = [
   './index.html', './ortiz-drive.js', './manifest.webmanifest', './icon.svg',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'

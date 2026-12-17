@@ -63,6 +63,7 @@ letters always sit beside the numbers so identity never depends on colour alone.
   2027. Pack items carry their own Fuel `kind` (`howlerKind(type, h)` honours it); the Tread is a
   run only at ≥4.5 mph, otherwise a walk (the conservative burn). Cache ids, `source:'howlers'` and
   the `wk_howl_` prefix are unchanged so existing promoted/imported records still match.
+- **The Pack also keeps its data in IndexedDB** (Dec 17, 2026: the shared localStorage filled up on Sedona's phone). `Howlers.loadIDB()` (run at the start of every `syncPack`) reads the Pack's `pack_db` database (store `kv`: `data`, `gist_id`, `gist_token`, `me`, `goal_lb`) read-only, and only if it already exists, so Fuel never creates it. `packLocal()` merges it with `pack_data` (newest `updatedAt` wins); `packConfig()` and `packGoalLb()` fall back to its keys. Test: `tools/test_packidb.js` (`python3 -m http.server 4400`).
 - **Every storage read and write goes through `Store`**, which namespaces with `fuel_`.
   That single choke point is what would make per-person profiles cheap.
 - **Dates go through `AZ`.** Never `toISOString().split('T')[0]` — it drifts to UTC.

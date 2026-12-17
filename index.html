@@ -1051,7 +1051,7 @@ function renderProteinIdeas() {
 // Pack workouts without Settings (Chris, Dec 7, 2026): the Pack's copy on this phone first (instant), then the Gist when
 // it's 10+ minutes old or you tap ↻. Redraws the ring too: its earned room comes from the same workouts.
 function packRedraw() { renderSummary(); renderWorkoutStrip(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }
-function syncPack(force) { if (!Howlers.connected()) return Promise.resolve(); if (Howlers.refreshLocal()) packRedraw(); return Howlers.refresh(force).then(packRedraw); }
+async function syncPack(force) { await Howlers.loadIDB(); if (!Howlers.connected()) return; if (Howlers.refreshLocal()) packRedraw(); return Howlers.refresh(force).then(packRedraw); }
 function agoText(t) { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
 function packRefreshBtn() {
   const b = el('button', { class: 'pack-ref', type: 'button', 'aria-label': 'Refresh workouts from ' + Howlers.name(), text: '↻' });
@@ -1895,7 +1895,7 @@ const ACTIVITY = [['sedentary', 'Sedentary', 1.2, 'Desk days, little planned exe
 const GOAL_MODES = [['steady', 'Steady loss', -500], ['faster', 'Faster loss', -750], ['maintain', 'Maintain', 0], ['custom', 'Custom', null]];
 // The Howler Pack is the one place a goal weight is set; it saves it on this phone as pack_goal_lb (shared origin, JSON).
 // estimateTargets stays pure: callers pass a profile with the Pack's goal folded in.
-function packGoalLb() { try { const v = Number(JSON.parse(localStorage.getItem('pack_goal_lb'))); return v > 50 && v < 500 ? v : 0; } catch (e) { return 0; } }
+function packGoalLb() { try { const raw = localStorage.getItem('pack_goal_lb'), v = Number(raw != null ? JSON.parse(raw) : Howlers.idbKV.goal_lb); return v > 50 && v < 500 ? v : 0; } catch (e) { return 0; } }
 function withPackGoal(p) { const g = packGoalLb(); return g ? Object.assign({}, p, { goalLb: g }) : p; }
 const PROTEIN_CAP = 0.30;
 function estimateTargets(p) {
@@ -2038,7 +2038,7 @@ const Howlers = {
   PACK_CLS: { run: 'run', walk: 'walk', hike: 'hike', bootcamp: 'bootcamp', ride: 'ride', lowimpact: 'low impact' },
   packConfig() {
     try {
-      const j = k => { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v); };
+      const j = k => { const v = localStorage.getItem(k); return v == null ? (Howlers.idbKV[k.replace(/^pack_/, '')] ?? null) : JSON.parse(v); };   // a key the Pack could only keep in its IndexedDB
       const gistId = j('pack_gist_id'), token = j('pack_gist_token');
       if (gistId && token) return { source: 'pack', gistId, token, playerId: Store.get('howlers_pack_player', '') || j('pack_me') || '', shared: true };
     } catch (e) {}
@@ -2069,7 +2069,32 @@ const Howlers = {
   },
   // The Pack's own copy on this phone (same origin, `pack_data`): instant, offline, and it already holds whatever was just
   // logged there, synced or not (Chris, Dec 7, 2026: "more easily pull howler data, without going to settings").
-  packLocal() { try { const d = JSON.parse(localStorage.getItem('pack_data') || 'null'); return d && d.records ? d.records : null; } catch (e) { return null; } },
+  packLocal() {   // pack_data merged with the Pack's IndexedDB copy (pack_db, since Dec 17, 2026), newest updatedAt per record
+    let ls = null; try { const d = JSON.parse(localStorage.getItem('pack_data') || 'null'); ls = d && d.records ? d.records : null; } catch (e) { ls = null; }
+    const idb = this.idbKV.data && this.idbKV.data.records ? this.idbKV.data.records : null;
+    if (!ls && !idb) return null;
+    const all = Object.assign({}, idb || {});
+    for (const [id, r] of Object.entries(ls || {})) if (r && (!all[id] || (r.updatedAt || 0) > (all[id].updatedAt || 0))) all[id] = r;
+    return all;
+  },
+  // The Pack keeps everything in IndexedDB too (Dec 17, 2026: the localStorage every ortizzle.github.io app shares filled up on
+  // Sedona's phone). Read only, and never created: if the Pack hasn't made pack_db on this phone, nothing is opened.
+  idbKV: {},
+  async loadIDB() {
+    try {
+      if (!window.indexedDB || !indexedDB.databases) return;
+      if (!(await indexedDB.databases()).some(d => d.name === 'pack_db')) return;
+      this.idbKV = await new Promise(res => {
+        let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+        setTimeout(() => fin(this.idbKV), 3000);
+        const rq = indexedDB.open('pack_db');
+        rq.onupgradeneeded = () => { try { rq.transaction.abort(); } catch (e) {} fin(this.idbKV); };
+        rq.onerror = () => fin(this.idbKV);
+        rq.onsuccess = () => { const db = rq.result; try { if (!db.objectStoreNames.contains('kv')) { db.close(); return fin(this.idbKV); } const out = {}, cur = db.transaction('kv').objectStore('kv').openCursor();
+          cur.onsuccess = () => { const c = cur.result; if (c) { out[c.key] = c.value; c.continue(); } else { db.close(); fin(out); } }; cur.onerror = () => { db.close(); fin(this.idbKV); }; } catch (e) { db.close(); fin(this.idbKV); } };
+      });
+    } catch (e) { /* keep what we had */ }
+  },
   async readPack(cfg) {
     const st = await this.fetchGist(cfg, 'howler-pack.json', 'The Howler Pack'), all = Object.assign({}, this.packLocal() || {});
     // newest wins, the same rule the Pack syncs by, so a workout logged on another phone shows before this phone's Pack opens
