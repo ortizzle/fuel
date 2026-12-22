@@ -582,7 +582,9 @@ const DEFAULT_TARGETS = { kcal: 2200, protein: 160, carbs: 230, fat: 75, fiber: 
 const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snack'], ['preworkout', 'Pre-workout'], ['postworkout', 'Post-workout']];
 const CONTEXTS = [['home', 'Home-cooked'], ['takeout', 'Takeout'], ['restaurant', 'Restaurant'], ['work', 'At work'], ['onthego', 'On the go'], ['packaged', 'Packaged'], ['social', 'Social / event'], ['other', 'Other']];
 const SOURCE_LABEL = { upc: 'Scanned', photo: 'Photo estimate', manual: 'Manual', ai: 'Described', quick: 'Quick add', usda: 'USDA' };
-const MODELS = [['claude-sonnet-5', 'Sonnet 5 · default'], ['claude-opus-5', 'Opus 5 · most capable'], ['claude-haiku-4-5', 'Haiku 4.5 · cheapest']];
+const MODELS = [['claude-sonnet-5-6', 'Sonnet 5.6 · default'], ['claude-opus-5-6', 'Opus 5.6 · sharper, about 2× the cost'], ['claude-fable-5-2', 'Fable 5.2 · most capable, about 4× the cost'], ['claude-haiku-5-5', 'Haiku 5.5 · cheapest']];
+// A model saved before an update moves to its newer version instead of falling back to the default (Chris, Dec 22, 2026)
+const MODEL_NEWER = { 'claude-sonnet-5': 'claude-sonnet-5-6', 'claude-sonnet-5-5': 'claude-sonnet-5-6', 'claude-opus-5': 'claude-opus-5-6', 'claude-opus-5-5': 'claude-opus-5-6', 'claude-haiku-4-5': 'claude-haiku-5-5' };
 const KINDS = [['ride', 'Ride'], ['walk', 'Walk'], ['strength', 'Strength'], ['mobility', 'Mobility'], ['run', 'Run'], ['other', 'Other']];
 const KIND_LABEL = Object.fromEntries(KINDS);
 const KIND_ICON = { ride: 'bike', walk: 'walk', strength: 'dumbbell', mobility: 'stretch', run: 'run', other: 'spark' };
@@ -597,7 +599,7 @@ const state = {
   view: 'log',
   insightsRange: 'week',
   data: Store.get('data', { records: {} }),
-  settings: Object.assign({ targets: Object.assign({}, DEFAULT_TARGETS), scheme: 'system', model: 'claude-sonnet-5' }, Store.get('settings', {}) || {}),
+  settings: Object.assign({ targets: Object.assign({}, DEFAULT_TARGETS), scheme: 'system', model: 'claude-sonnet-5-6' }, Store.get('settings', {}) || {}),
   preview: !!window.FUEL_PREVIEW
 };
 if (!state.data || typeof state.data !== 'object') state.data = { records: {} };
@@ -634,7 +636,7 @@ function lastContext() { const c = Store.get('last_context', 'home'); return CON
 // A scanned barcode is a packaged food by definition, so it starts there rather than
 // inheriting whatever you logged last. Scans also leave the manual default alone.
 function defaultContext(source) { return source === 'upc' ? 'packaged' : lastContext(); }
-function currentModel() { const m = state.settings.model; return MODELS.some(x => x[0] === m) ? m : 'claude-sonnet-5'; }
+function currentModel() { const m = MODEL_NEWER[state.settings.model] || state.settings.model; return MODELS.some(x => x[0] === m) ? m : 'claude-sonnet-5-6'; }
 function cleanPer(per) {
   per = per || {};
   return { kcal: Math.max(0, Math.round(Number(per.kcal) || 0)), protein: Math.max(0, round1(per.protein)), carbs: Math.max(0, round1(per.carbs)), fat: Math.max(0, round1(per.fat)), fiber: Math.max(0, round1(per.fiber)) };
@@ -1645,8 +1647,8 @@ async function callClaudeDirect({ prompt, imageBase64, mediaType }) {
   const content = [];
   if (imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } });
   content.push({ type: 'text', text: prompt });
-  const body = { model, max_tokens: 4096, system: AI_SYSTEM, messages: [{ role: 'user', content }] };
-  if (!/haiku/.test(model)) body.output_config = { effort: 'medium' };
+  const body = { model, max_tokens: 16000, system: AI_SYSTEM, messages: [{ role: 'user', content }] };
+  body.output_config = { effort: 'medium' };   // every model in MODELS takes effort; thinking is always on, so the effort sets how hard it thinks
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
@@ -1658,6 +1660,7 @@ async function callClaudeDirect({ prompt, imageBase64, mediaType }) {
   if (!res.ok) throw new Error('Claude API error ' + res.status);
   const data = await res.json();
   if (data.stop_reason === 'refusal') throw new Error('REFUSED');
+  if (data.stop_reason === 'max_tokens') throw new Error('Claude ran out of room before finishing. Try again, or a smaller photo.');
   return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
 }
 const AI = {
@@ -2948,7 +2951,7 @@ function openSettings() {
     el('div', { class: 'field', style: 'margin-top:16px' }, el('label', { text: 'Claude API key (photos, descriptions, summaries)' }), keyRow,
       el('div', { class: 'note', text: AI.mode() === 'preview' ? 'This preview supplies AI itself; a key is only needed in the deployed app.' : 'Stored only in this browser. Calls go straight from your phone to Anthropic — nothing passes through a server.' })),
     el('div', { class: 'field' }, el('label', { text: 'Claude model' }), modelSel,
-      el('div', { class: 'note', text: 'Sonnet 5 is the default: fast and cheap for photos and summaries. Switch to Opus 5 if estimates feel off.' })),
+      el('div', { class: 'note', text: 'Sonnet 5.6 is the default: fast and cheap for photos and summaries. Opus 5.6 or Fable 5.2 if estimates feel off; Haiku 5.5 is the cheapest.' })),
     el('div', { class: 'field' }, el('label', { text: 'USDA FoodData Central key (barcode fallback + food search)' }), usdaRow,
       el('div', { class: 'note' }, 'Free, instant signup at ', el('a', { href: 'https://fdc.nal.usda.gov/api-key-signup', target: '_blank', rel: 'noopener', text: 'fdc.nal.usda.gov' }), '. Until then, lookups use USDA\'s shared demo key (about 30 an hour).')),
     el('div', { class: 'field', style: 'margin-top:16px' }, el('label', { text: 'Movement — what you are working with' }),
