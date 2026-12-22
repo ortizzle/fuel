@@ -97,7 +97,7 @@
   .workout-strip svg { width: 18px; height: 18px; color: var(--move); flex: none; }
   .workout-strip b { color: var(--move); font-weight: 700; }
   /* Protein ideas: today's gap and a few foods sized to it; a recovery line after a workout */
-  #protein-ideas .card { margin-top: 12px; }
+  #protein-ideas .card, #weight-nudge .card { margin-top: 12px; } .wn-head { font-weight: 800; font-size: 17px; }
   .pi-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .pi-toggle .pi-head { display: block; } .pi-face { display: block; font-size: 13px; color: var(--ink-dim); margin-top: 2px; }
   .pi-toggle .chev { color: var(--ink-dim); font-size: 18px; transition: transform .2s; } .protein-card.open .pi-toggle .chev { transform: rotate(90deg); }
@@ -353,6 +353,7 @@
     <div id="drive-bar"></div>
     <section class="card summary" id="summary" aria-live="polite"></section>
     <div id="workout-strip" class="move-card hidden"></div>
+    <div id="weight-nudge"></div>
     <div id="protein-ideas"></div>
     <div id="day-ai"></div>
     <section id="log"></section>
@@ -411,18 +412,87 @@ const AZ = {
   timeHM(d) { return new Intl.DateTimeFormat('en-GB', { timeZone: this.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d || new Date()); }
 };
 
+// Storage (Chris, Dec 22, 2026). Every app on ortizzle.github.io shares one ~5 MB localStorage, and it has filled up on a
+// family phone. Fuel's log is now kept in IndexedDB too (`fuel_db`, store `kv`). `data` is written to both; any other key goes to
+// localStorage, or to IndexedDB when localStorage refuses it. So a non-data key found in KV.mem is always the newer copy.
+const KV = {
+  db: null, mem: {}, ok: false, loading: false, fresh: new Set(), lsFull: false, onLost: () => {},
+  open() {
+    return new Promise(res => {
+      try {
+        const rq = indexedDB.open('fuel_db', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+        rq.onsuccess = () => { const db = rq.result; db.onversionchange = () => { db.close(); this.ok = false; }; db.onclose = () => { this.ok = false; }; res(db); };
+        rq.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+  },
+  // Not awaited by the app: the log draws from localStorage at once, and this is merged in when it answers, however late.
+  // A failed read is never treated as an empty store.
+  async load() {
+    this.loading = true;
+    const db = await this.open();
+    const out = db && await new Promise(res => {
+      try { const o = {}, cur = db.transaction('kv').objectStore('kv').openCursor();
+        cur.onsuccess = () => { const c = cur.result; if (c) { o[c.key] = c.value; c.continue(); } else res(o); }; cur.onerror = () => res(null); } catch (e) { res(null); }
+    });
+    this.loading = false;
+    if (!out) { if (this.fresh.size) this.onLost(); return null; }
+    this.db = db; this.ok = true;
+    for (const k in out) if (!this.fresh.has(k)) this.mem[k] = out[k];
+    for (const k of this.fresh) if (k !== 'data' && k in this.mem) this.put(k, this.mem[k], () => dropOld(k, this.mem[k]));
+    return out;
+  },
+  // true = kept (or will be, once a load under way finishes)
+  put(key, value, done) {
+    this.mem[key] = value;
+    if (this.loading) { this.fresh.add(key); return true; }
+    if (!this.ok) { if (this.db) this.reopen(); return false; }
+    try {
+      const tx = this.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(value, key);
+      tx.oncomplete = () => { if (done) done(); };
+      tx.onabort = () => { if (key !== 'data' || this.lsFull) this.onLost(); };
+      return true;
+    } catch (e) { this.ok = false; this.reopen(); return false; }
+  },
+  // The browser can drop the connection (it does on iPhones); open it again and write what we hold
+  async reopen() {
+    if (this.reopening) return; this.reopening = true;
+    const db = await this.open(); this.reopening = false;
+    if (db) { this.db = db; this.ok = true; for (const k in this.mem) this.put(k, this.mem[k], () => dropOld(k, this.mem[k])); }
+  },
+  del(key) { delete this.mem[key]; this.fresh.delete(key); if (this.ok) try { this.db.transaction('kv', 'readwrite').objectStore('kv').delete(key); } catch (e) {} }
+};
+// Once IndexedDB holds the newer value, the old localStorage copy goes, so nothing can read it back by mistake
+function dropOld(key, value) { if (key !== 'data' && KV.mem[key] === value) try { localStorage.removeItem('fuel_' + key); } catch (e) {} }
 const Store = {
   ns: 'fuel_',
   get(key, fallback = null) {
+    if (key !== 'data' && key in KV.mem) return KV.mem[key];
     try { const raw = localStorage.getItem(this.ns + key); return raw === null ? fallback : JSON.parse(raw); }
     catch (e) { return fallback; }
   },
   set(key, value) {
-    try { localStorage.setItem(this.ns + key, JSON.stringify(value)); return true; }
-    catch (e) { return false; }
+    if (key === 'data') {
+      let ls = true; try { localStorage.setItem(this.ns + key, JSON.stringify(value)); } catch (e) { ls = false; }
+      KV.lsFull = !ls;
+      const idb = window.FUEL_PREVIEW ? false : KV.put(key, value);
+      return ls || idb;
+    }
+    try { localStorage.setItem(this.ns + key, JSON.stringify(value)); if (key in KV.mem) KV.del(key); return true; }
+    catch (e) { return KV.put(key, value, () => dropOld(key, value)); }
   },
-  remove(key) { try { localStorage.removeItem(this.ns + key); } catch (e) {} }
+  remove(key) { try { localStorage.removeItem(this.ns + key); } catch (e) {} KV.del(key); }
 };
+// Two copies of the log into one: each entry's newest copy wins, deletions included. Nothing is purged here, or an old copy
+// could bring a deleted entry back. `epoch` is set by "Clear all data": the copy cleared last wins whole.
+function mergeStored(a, b) {
+  if (!b || !b.records) return a;
+  const ea = a.epoch || 0, eb = b.epoch || 0; if (ea !== eb) return ea > eb ? a : b;
+  const out = Object.assign({}, a, { records: Object.assign({}, b.records) });
+  for (const [id, r] of Object.entries(a.records || {})) { const o = out.records[id]; if (!o || (r.updatedAt || 0) >= (o.updatedAt || 0)) out.records[id] = r; }
+  return out;
+}
 
 function showModal({ title, message, confirmText = 'OK', cancelText = null, onConfirm = null, danger = false, input = null }) {
   const overlay = document.createElement('div');
@@ -604,18 +674,32 @@ const state = {
 };
 if (!state.data || typeof state.data !== 'object') state.data = { records: {} };
 if (!state.data.records) state.data.records = {};
+function fillSettings() {
 state.settings.targets = Object.assign({}, DEFAULT_TARGETS, state.settings.targets || {});
 // What the user is working with. It is context for every AI call, not a plan: equipment,
 // what they are open to, what is off the table for now, and an optional weight that exists
 // only so a walk or a set of weights can get a rough calorie figure.
 state.settings.profile = Object.assign({ equipment: [], open: '', avoid: '', goal: '', weightLb: null, heightIn: null, age: null, sex: 'm', activity: 'sedentary', goalLb: null, goalMode: 'steady', kcalCustom: null }, state.settings.profile || {});
+}
+fillSettings();
+// IndexedDB answered: fold its copy in, then write the result back to both places
+KV.onLost = () => toast('Storage is full — could not save');
+async function adoptStored() {
+  if (state.preview || !window.indexedDB) return;
+  const got = await KV.load(); if (!got) return;
+  const before = JSON.stringify(state.data.records);
+  state.data = mergeStored(state.data, got.data);
+  if (got.settings && !KV.fresh.has('settings')) { Object.assign(state.settings, got.settings); fillSettings(); applyScheme(state.settings.scheme); }
+  Store.set('data', state.data);
+  if (got.settings || JSON.stringify(state.data.records) !== before) { render(); if (state.view === 'insights') renderInsights(); driveTimer = setTimeout(() => OrtizDrive.check(), 3000); }
+}
 
 let driveTimer = null;
 function saveData() {
   if (!Store.set('data', state.data)) { toast('Storage is full — could not save'); return; }
   clearTimeout(driveTimer); driveTimer = setTimeout(() => OrtizDrive.check(), 3000);
 }
-function saveSettings() { Store.set('settings', state.settings); }
+function saveSettings() { if (!Store.set('settings', state.settings)) toast('Storage is full — could not save'); }
 function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
 function mealIndex(m) { const i = MEALS.findIndex(x => x[0] === m); return i < 0 ? 99 : i; }
 function mealLabel(m) { const f = MEALS.find(x => x[0] === m); return f ? f[1] : cap(m); }
@@ -846,7 +930,7 @@ function profile() { return state.settings.profile; }
 // (and the UI says so) until one is entered in Settings.
 function workoutKcal(w) {
   if (w.kcal > 0) return { kcal: w.kcal, estimated: false };
-  const lb = Number(profile().weightLb) || 0;
+  const lb = currentWeightLb();
   if (!lb || !w.minutes) return null;
   return { kcal: Math.round((KIND_MET[w.kind] || 4) * (lb * 0.4536) * (w.minutes / 60)), estimated: true };
 }
@@ -889,7 +973,7 @@ function profileContext() {
   if (p.open) bits.push('open to: ' + p.open);
   if (p.avoid) bits.push('not right now: ' + p.avoid);
   if (p.goal) bits.push('goal: ' + p.goal);
-  if (Number(p.weightLb) > 0) bits.push('weight about ' + Math.round(p.weightLb) + ' lb');
+  if (Number(p.weightLb) > 0 && !packWeighin()) bits.push('weight about ' + Math.round(p.weightLb) + ' lb');
   const est = estimateTargets(withPackGoal(p)), tk = Number(state.settings.targets.kcal) || 0;
   if (est.maintenance) bits.push('estimated maintenance about ' + est.maintenance + ' kcal/day; daily calorie target ' + tk + (tk && tk < est.maintenance ? ' (about ' + (est.maintenance - tk) + ' below maintenance, aiming to lose weight)' : ''));
   return bits.length ? "About the user's training — " + bits.join('; ') + '. Anything you suggest that involves exercise must fit this.' : '';
@@ -898,7 +982,7 @@ function profileContext() {
 /* =====================================================================
    4. Rendering — log view
    ===================================================================== */
-function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderProteinIdeas(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
+function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderWeightNudge(); renderProteinIdeas(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
 
 function renderHeader() {
   const lbl = $('date-label'); clear(lbl);
@@ -1052,8 +1136,9 @@ function renderProteinIdeas() {
 // Tap to see each workout. Half the burn is what widens today's ring (see EAT_BACK).
 // Pack workouts without Settings (Chris, Dec 7, 2026): the Pack's copy on this phone first (instant), then the Gist when
 // it's 10+ minutes old or you tap ↻. Redraws the ring too: its earned room comes from the same workouts.
-function packRedraw() { renderSummary(); renderWorkoutStrip(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }
-async function syncPack(force) { await Howlers.loadIDB(); if (!Howlers.connected()) return; if (Howlers.refreshLocal()) packRedraw(); return Howlers.refresh(force).then(packRedraw); }
+let drawnLb = null;   // the weight the screen was last drawn with
+function packRedraw() { drawnLb = currentWeightLb(); renderSummary(); renderWorkoutStrip(); renderWeightNudge(); renderProteinIdeas(); if (state.view === 'insights') renderInsights(); }
+async function syncPack(force) { await Howlers.loadIDB(); const fresh = Howlers.connected() && Howlers.refreshLocal(); if (fresh || currentWeightLb() !== drawnLb) packRedraw(); if (!Howlers.connected()) return; return Howlers.refresh(force).then(packRedraw); }
 function agoText(t) { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
 function packRefreshBtn() {
   const b = el('button', { class: 'pack-ref', type: 'button', 'aria-label': 'Refresh workouts from ' + Howlers.name(), text: '↻' });
@@ -1775,8 +1860,8 @@ function openMoveSheet(id, prefill) {
     outField.classList.toggle('hidden', kind !== 'ride');
     const k = workoutKcal({ kind, minutes: numVal(minIn, 0), kcal: numVal(kcalIn, 0) });
     est.textContent = numVal(kcalIn, 0) > 0 ? 'Using the calories you entered.'
-      : k ? '≈ ' + fmtK(k.kcal) + ' kcal out — a rough figure from ' + KIND_MET[kind] + ' METs at ' + Math.round(profile().weightLb) + ' lb. Enter a real number (a watch, say) to override.'
-      : Number(profile().weightLb) > 0 ? 'Enter minutes for a rough calorie estimate.' : 'Enter the calories the bike reports, or add your weight in Settings for a rough estimate.';
+      : k ? '≈ ' + fmtK(k.kcal) + ' kcal out — a rough figure from ' + KIND_MET[kind] + ' METs at ' + Math.round(currentWeightLb()) + ' lb. Enter a real number (a watch, say) to override.'
+      : currentWeightLb() > 0 ? 'Enter minutes for a rough calorie estimate.' : 'Enter the calories the bike reports, or add your weight in Settings for a rough estimate.';
   };
   for (const [k, l] of KINDS) {
     const b = el('button', { class: 'kind-btn', type: 'button', 'aria-label': l }, svgIcon(ICON[KIND_ICON[k]] || ICON.spark, 20), l);
@@ -1898,8 +1983,41 @@ const ACTIVITY = [['sedentary', 'Sedentary', 1.2, 'Desk days, little planned exe
 const GOAL_MODES = [['steady', 'Steady loss', -500], ['faster', 'Faster loss', -750], ['maintain', 'Maintain', 0], ['custom', 'Custom', null]];
 // The Howler Pack is the one place a goal weight is set; it saves it on this phone as pack_goal_lb (shared origin, JSON).
 // estimateTargets stays pure: callers pass a profile with the Pack's goal folded in.
-function packGoalLb() { try { const raw = localStorage.getItem('pack_goal_lb'), v = Number(raw != null ? JSON.parse(raw) : Howlers.idbKV.goal_lb); return v > 50 && v < 500 ? v : 0; } catch (e) { return 0; } }
-function withPackGoal(p) { const g = packGoalLb(); return g ? Object.assign({}, p, { goalLb: g }) : p; }
+function packGoalLb() { const v = Number(Howlers.packKey('goal_lb')); return v > 50 && v < 500 ? v : 0; }
+// One weight for both apps (Chris, Dec 22, 2026): the latest weigh-in in the Pack, read on this phone only. It is never copied
+// into Fuel's settings (which go into backups) and never put in a Claude prompt.
+function packWeighin() {
+  const list = Howlers.packKey('weighins'), today = AZ.today(); if (!Array.isArray(list)) return null;
+  return list.filter(w => w && w.date && w.date <= today && Number(w.lbs) > 50 && Number(w.lbs) < 800).sort((a, b) => a.date < b.date ? 1 : -1)[0] || null;
+}
+function currentWeightLb() { const w = packWeighin(); return w ? Number(w.lbs) : Number(profile().weightLb) || 0; }
+function weighinLabel(w) { return fmtG(w.lbs) + ' · Pack, ' + (w.date === AZ.today() ? 'today' : AZ.pretty(w.date)); }
+function withPackGoal(p) { const g = packGoalLb(), w = packWeighin(), o = {}; if (g) o.goalLb = g; if (w) o.weightLb = Number(w.lbs); return g || w ? Object.assign({}, p, o) : p; }
+// "You're down 6 lb": offered once the weight has moved WEIGHT_NUDGE_LB since the targets were set (or since Not now).
+// It opens the targets sheet; nothing changes until Apply. target_weight stays on this phone, outside the backup.
+const WEIGHT_NUDGE_LB = 5;
+function weightNudge() {
+  const w = packWeighin(); if (!w) return null;
+  const base = Store.get('target_weight', null), from = (base && Number(base.lb)) || Number(profile().weightLb) || 0;
+  if (!from) return null;
+  const diff = Number(w.lbs) - from, skip = Number(Store.get('target_weight_skip', 0)) || 0;
+  if (Math.abs(diff) < WEIGHT_NUDGE_LB || (skip && Math.abs(Number(w.lbs) - skip) < WEIGHT_NUDGE_LB)) return null;
+  const est = estimateTargets(withPackGoal(profile())), now = Number(state.settings.targets.kcal) || 0;
+  if (!est.maintenance || !est.target || Math.abs(est.target - now) < 10) return null;
+  return { lb: Number(w.lbs), diff, now, next: est.target, typed: !base };
+}
+function renderWeightNudge() {
+  const box = $('weight-nudge'); clear(box);
+  if (state.date !== AZ.today()) return;
+  const n = weightNudge(); if (!n) return;
+  const lb = Math.round(Math.abs(n.diff) * 10) / 10;
+  box.appendChild(el('section', { class: 'card' },
+    el('div', { class: 'wn-head', text: 'You\u2019re ' + (n.diff < 0 ? 'down ' : 'up ') + fmtG(lb) + ' lb since ' + (n.typed ? 'you typed your weight here' : 'your targets were set') }),
+    el('div', { class: 'note', style: 'margin-top:4px', text: 'Your goal now works out to ' + fmtK(n.next) + ' kcal a day. You\u2019re on ' + fmtK(n.now) + '.' }),
+    el('div', { class: 'btn-row', style: 'margin-top:10px' },
+      el('button', { class: 'btn ghost', type: 'button', text: 'Not now', onclick: () => { Store.set('target_weight_skip', n.lb); renderWeightNudge(); } }),
+      el('button', { class: 'btn primary', type: 'button', text: 'See targets', onclick: () => openTargetsSheet() }))));
+}
 const PROTEIN_CAP = 0.30;
 function estimateTargets(p) {
   p = p || {};
@@ -1943,7 +2061,8 @@ function openTargetsSheet() {
   const P = state.settings.profile;
   const s = openSheet({ title: 'Targets from your goal', sub: 'An estimate to adjust, not a prescription' });
   const num = (key, attrs) => { const i = numInput(Object.assign({ value: P[key] ? String(P[key]) : '' }, attrs)); i.addEventListener('change', () => { const v = numVal(i, 0); P[key] = v > 0 ? v : null; saveSettings(); refresh(); }); return i; };
-  const wtIn = num('weightLb', { 'aria-label': 'Weight in pounds', placeholder: 'lb' });
+  const wi = packWeighin();
+  const wtIn = wi ? el('input', { type: 'text', value: fmtG(wi.lbs), disabled: true, 'aria-label': 'Weight, from your last Howler Pack weigh-in' }) : num('weightLb', { 'aria-label': 'Weight in pounds', placeholder: 'lb' });
   const ftIn = numInput({ value: P.heightIn ? String(Math.floor(P.heightIn / 12)) : '', 'aria-label': 'Height feet', inputmode: 'numeric', placeholder: 'ft' });
   const inIn = numInput({ value: P.heightIn ? String(Math.round(P.heightIn % 12)) : '', 'aria-label': 'Height inches', inputmode: 'numeric', placeholder: 'in' });
   const setHeight = () => { const h = numVal(ftIn, 0) * 12 + numVal(inIn, 0); P.heightIn = h > 0 ? h : null; saveSettings(); refresh(); };
@@ -1996,6 +2115,8 @@ function openTargetsSheet() {
   applyBtn.addEventListener('click', () => {
     if (!est || !est.target) return;
     Object.assign(state.settings.targets, est.targets);
+    if (wi) Store.set('target_weight', { lb: Number(wi.lbs), date: AZ.today() });
+    Store.remove('target_weight_skip');
     saveSettings(); render(); closeSheet();
     toast('Targets set: ' + fmtK(est.target) + ' kcal · P ' + est.targets.protein + ' · C ' + est.targets.carbs + ' · F ' + est.targets.fat);
   });
@@ -2010,6 +2131,7 @@ function openTargetsSheet() {
   addKids(s.body,
     el('div', { class: 'field' }, el('label', { text: 'About you' }),
       el('div', { class: 'grid-3' }, el('div', { class: 'field' }, el('label', { text: 'Weight (lb)' }), wtIn), el('div', { class: 'field' }, el('label', { text: 'Height ft' }), ftIn), el('div', { class: 'field' }, el('label', { text: 'in' }), inIn)),
+      wi ? el('div', { class: 'note', style: 'margin:-4px 0 10px' }, 'Weight is your last Howler Pack weigh-in (' + (wi.date === AZ.today() ? 'today' : AZ.pretty(wi.date)) + '). It stays on this phone.') : null,
       el('div', { class: 'grid-2', style: 'align-items:end' }, el('div', { class: 'field' }, el('label', { text: 'Age' }), ageIn), el('div', { class: 'field' }, el('label', { text: 'Equation basis' }), sexSeg)),
       el('div', { class: 'field' }, el('label', { text: 'Day-to-day activity' }), actSeg, actHint)),
     el('div', { class: 'field' }, el('label', { text: 'Maintenance' }), maint),
@@ -2039,11 +2161,15 @@ const Howlers = {
   PACK_KIND: { bike: 'ride', ride: 'ride', run: 'run', walk: 'walk', dogwalk: 'walk', hike: 'walk', tread: 'walk', strength: 'strength', bootcamp: 'strength', yoga: 'mobility', stretch: 'mobility', pickleball: 'other', swim: 'other', sport: 'other', play: 'other', park: 'other', tkd: 'other' },
   PACK_LABEL: { tread: 'Tread', bike: 'Peloton Bike', strength: 'Strength', yoga: 'Yoga', bootcamp: 'Bootcamp', dogwalk: 'Dog walk', park: 'Park', hike: 'Hike', ride: 'Bike ride', swim: 'Swim', tkd: 'Taekwondo', run: 'Run', walk: 'Walk', sport: 'Sport', play: 'Active play', stretch: 'Stretch', pickleball: 'Pickleball' },
   PACK_CLS: { run: 'run', walk: 'walk', hike: 'hike', bootcamp: 'bootcamp', ride: 'ride', lowimpact: 'low impact' },
+  // One of the Pack's own keys. It holds a key in IndexedDB only when localStorage refused it, so that copy is the newer one.
+  packKey(k) {
+    if (k in this.idbKV) return this.idbKV[k];
+    try { const v = localStorage.getItem('pack_' + k); return v == null ? null : JSON.parse(v); } catch (e) { return null; }
+  },
   packConfig() {
     try {
-      const j = k => { const v = localStorage.getItem(k); return v == null ? (Howlers.idbKV[k.replace(/^pack_/, '')] ?? null) : JSON.parse(v); };   // a key the Pack could only keep in its IndexedDB
-      const gistId = j('pack_gist_id'), token = j('pack_gist_token');
-      if (gistId && token) return { source: 'pack', gistId, token, playerId: Store.get('howlers_pack_player', '') || j('pack_me') || '', shared: true };
+      const gistId = this.packKey('gist_id'), token = this.packKey('gist_token');
+      if (gistId && token) return { source: 'pack', gistId, token, playerId: Store.get('howlers_pack_player', '') || this.packKey('me') || '', shared: true };
     } catch (e) {}
     return null;
   },
@@ -2864,6 +2990,8 @@ function mergeRecords(mine, incoming) {
     const r = out.records[id];
     if (!r || (rec.updatedAt || 0) > (r.updatedAt || 0)) out.records[id] = rec;
   }
+  if (mine && mine.epoch) out.epoch = mine.epoch;
+  if (KV.lsFull) return out;   // localStorage holds an older copy: purging a deletion now would let it come back
   const cutoff = Date.now() - 60 * 86400000;
   for (const [id, rec] of Object.entries(out.records)) if (rec && rec.deleted && (rec.updatedAt || 0) < cutoff) delete out.records[id];
   return out;
@@ -2906,8 +3034,10 @@ function openSettings() {
   const openIn = el('input', { type: 'text', value: P.open || '', placeholder: 'walking, rides on the bike', 'aria-label': 'Open to', autocomplete: 'off' });
   const avoidIn = el('input', { type: 'text', value: P.avoid || '', placeholder: 'running for now — joint load', 'aria-label': 'Not right now', autocomplete: 'off' });
   const goalIn = el('input', { type: 'text', value: P.goal || '', placeholder: 'move most days, lose weight steadily', 'aria-label': 'Goal', autocomplete: 'off' });
-  const wtIn = numInput({ value: P.weightLb ? String(P.weightLb) : '', placeholder: 'optional', 'aria-label': 'Weight in pounds' });
-  const saveProfile = () => { P.open = openIn.value.trim(); P.avoid = avoidIn.value.trim(); P.goal = goalIn.value.trim(); const w = numVal(wtIn, 0); P.weightLb = w > 0 ? Math.round(w) : null; saveSettings(); renderSummary(); renderWorkoutStrip(); renderLog(); };
+  const wi = packWeighin();
+  const wtIn = wi ? el('input', { type: 'text', value: weighinLabel(wi), disabled: true, 'aria-label': 'Weight, from your last Howler Pack weigh-in' })
+    : numInput({ value: P.weightLb ? String(P.weightLb) : '', placeholder: 'optional', 'aria-label': 'Weight in pounds' });
+  const saveProfile = () => { P.open = openIn.value.trim(); P.avoid = avoidIn.value.trim(); P.goal = goalIn.value.trim(); if (!wi) { const w = numVal(wtIn, 0); P.weightLb = w > 0 ? Math.round(w) : null; } saveSettings(); renderSummary(); renderWorkoutStrip(); renderLog(); };
   [openIn, avoidIn, goalIn, wtIn].forEach(i => i.addEventListener('change', saveProfile));
   const pelIn = el('input', { type: 'file', accept: '.csv,text/csv', class: 'hidden', 'aria-label': 'Peloton workouts CSV' });
   pelIn.addEventListener('change', async () => { const f = pelIn.files && pelIn.files[0]; pelIn.value = ''; if (f) await importPelotonFile(f); });
@@ -2940,7 +3070,7 @@ function openSettings() {
   } });
   if (!canShareBackup()) { shareBtn.classList.add('hidden'); downloadBtn.classList.add('primary'); }
   const entryCount = Object.values(state.data.records).filter(r => r.type === 'entry' && !r.deleted).length;
-  const stats = el('div', { class: 'note', text: entryCount + ' entries stored on this device · ' + Object.keys(Store.get('products', {}) || {}).length + ' remembered barcodes' });
+  const stats = el('div', { class: 'note', text: entryCount + ' entries stored on this device · ' + Object.keys(Store.get('products', {}) || {}).length + ' remembered barcodes' + (!KV.ok ? '' : KV.lsFull ? ' · the space your apps share is full, so the log is kept in Fuel\'s own larger storage' : ' · kept in two places on this phone') });
   s.body.append(
     el('div', { class: 'field' }, el('label', { text: 'Daily targets' }),
       el('div', { class: 'grid-3' }, el('div', { class: 'field' }, el('label', { text: 'Calories' }), tIn.kcal), el('div', { class: 'field' }, el('label', { text: 'Fiber g' }), tIn.fiber), el('div', { class: 'field' }, el('label', { text: 'Move min' }), tIn.move)),
@@ -2961,7 +3091,7 @@ function openSettings() {
       el('div', { class: 'field' }, el('label', { text: 'Not right now' }), avoidIn),
       el('div', { class: 'field' }, el('label', { text: 'Goal' }), goalIn),
       el('div', { class: 'grid-2' }, el('div', { class: 'field' }, el('label', { text: 'Weight (lb)' }), wtIn), el('div')),
-      el('div', { class: 'note', style: 'margin-top:-4px' }, 'Weight is used only to put a rough calorie figure on walks and weights. Nothing is tracked.'),
+      el('div', { class: 'note', style: 'margin-top:-4px' }, wi ? 'Weight comes from your last Howler Pack weigh-in and stays on this phone. It sets the rough calorie figure on workouts and your maintenance estimate.' : 'Weight is used only for the rough calorie figure on workouts and your maintenance estimate. Weigh in with the Howler Pack and Fuel uses that instead.'),
       el('div', { class: 'note' }, workoutCount + (workoutCount === 1 ? ' workout' : ' workouts') + ' logged on this device.'),
       el('div', { class: 'btn-row' }, el('button', { class: 'btn', type: 'button', onclick: () => pelIn.click() }, svgIcon(ICON.upload, 18), 'Import Peloton CSV'), howlImport), pelIn,
       el('div', { class: 'note' }, 'Peloton: members.onepeloton.com → your profile → Workouts → Download. Re-importing never duplicates a ride.')),
@@ -2976,7 +3106,7 @@ function openSettings() {
         el('button', { class: 'btn', type: 'button', text: 'Load 2 sample weeks', onclick: () => { seedSampleDays(14); render(); toast('Two sample weeks loaded'); closeSheet(); } }),
         el('button', { class: 'btn', type: 'button', text: 'Copy JSON', onclick: () => { clear(exportBox); const ta = el('textarea', { readonly: true, 'aria-label': 'Exported data', style: 'min-height:140px;font-family:ui-monospace,monospace;font-size:12px' }); ta.value = JSON.stringify(backupPayload(), null, 1); exportBox.append(ta, el('button', { class: 'btn ghost', type: 'button', text: 'Copy to clipboard', onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast('Copied'); } catch (e) { ta.select(); toast('Select all and copy'); } } })); } })),
       exportBox,
-      el('button', { class: 'btn danger', type: 'button', text: 'Clear all data on this device', style: 'margin-top:10px', onclick: () => showModal({ title: 'Clear everything?', message: 'All logged entries and remembered barcodes on this device will be erased. Keys and targets stay.', confirmText: 'Erase', cancelText: 'Keep', danger: true, onConfirm: () => { state.data = { records: {} }; saveData(); Store.remove('products'); render(); closeSheet(); toast('Cleared'); } }) })),
+      el('button', { class: 'btn danger', type: 'button', text: 'Clear all data on this device', style: 'margin-top:10px', onclick: () => showModal({ title: 'Clear everything?', message: 'All logged entries and remembered barcodes on this device will be erased. Keys and targets stay.', confirmText: 'Erase', cancelText: 'Keep', danger: true, onConfirm: () => { state.data = { records: {}, epoch: Date.now() }; saveData(); Store.remove('products'); render(); closeSheet(); toast('Cleared'); } }) })),
     el('div', { class: 'note', style: 'margin-top:18px' }, 'Fuel v0.5 · Move prototype · data lives on this device, so back it up · dates use Arizona time'));
 }
 
@@ -3365,6 +3495,7 @@ function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
   AI.init();
+  adoptStored().catch(() => {});
   syncPack(false).catch(() => {});
   // Back to the front (say, after logging in the Pack): read its copy again, and the Gist if it's been 10 minutes
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPack(false).catch(() => {}); });
@@ -3373,7 +3504,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
