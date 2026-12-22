@@ -1993,18 +1993,20 @@ function packWeighin() {
 function currentWeightLb() { const w = packWeighin(); return w ? Number(w.lbs) : Number(profile().weightLb) || 0; }
 function weighinLabel(w) { return fmtG(w.lbs) + ' · Pack, ' + (w.date === AZ.today() ? 'today' : AZ.pretty(w.date)); }
 function withPackGoal(p) { const g = packGoalLb(), w = packWeighin(), o = {}; if (g) o.goalLb = g; if (w) o.weightLb = Number(w.lbs); return g || w ? Object.assign({}, p, o) : p; }
-// "You're down 6 lb": offered once the weight has moved WEIGHT_NUDGE_LB since the targets were set (or since Not now).
-// It opens the targets sheet; nothing changes until Apply. target_weight stays on this phone, outside the backup.
-const WEIGHT_NUDGE_LB = 5;
+// "You're down 19 lb": offered only once the weight has moved the daily target by NUDGE_KCAL (about 15-20 lb), since the
+// targets were set or since Not now (Chris, Dec 22, 2026: 5 or 10 lb makes no real difference). While losing it only speaks
+// up on the way down, and never suggests a target below the floor. Nothing changes until Apply; target_weight stays on this phone.
+const NUDGE_KCAL = 100;
 function weightNudge() {
   const w = packWeighin(); if (!w) return null;
-  const base = Store.get('target_weight', null), from = (base && Number(base.lb)) || Number(profile().weightLb) || 0;
+  const lb = Number(w.lbs), P = profile(), base = Store.get('target_weight', null), from = (base && Number(base.lb)) || Number(P.weightLb) || 0;
   if (!from) return null;
-  const diff = Number(w.lbs) - from, skip = Number(Store.get('target_weight_skip', 0)) || 0;
-  if (Math.abs(diff) < WEIGHT_NUDGE_LB || (skip && Math.abs(Number(w.lbs) - skip) < WEIGHT_NUDGE_LB)) return null;
-  const est = estimateTargets(withPackGoal(profile())), now = Number(state.settings.targets.kcal) || 0;
-  if (!est.maintenance || !est.target || Math.abs(est.target - now) < 10) return null;
-  return { lb: Number(w.lbs), diff, now, next: est.target, typed: !base };
+  const est = estimateTargets(withPackGoal(P)), now = Number(state.settings.targets.kcal) || 0, skip = Number(Store.get('target_weight_skip', 0)) || 0;
+  if (!est.maintenance || !est.target || est.belowFloor || Math.abs(est.target - now) < NUDGE_KCAL) return null;
+  if (est.mode[2] < 0 && (lb > from || est.target > now)) return null;
+  const moved = (since) => Math.abs(est.maintenance - estimateTargets(Object.assign({}, P, { weightLb: since })).maintenance);
+  if (moved(from) < NUDGE_KCAL || (skip && moved(skip) < NUDGE_KCAL)) return null;
+  return { lb, diff: lb - from, now, next: est.target, typed: !base };
 }
 function renderWeightNudge() {
   const box = $('weight-nudge'); clear(box);
