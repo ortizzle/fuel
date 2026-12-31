@@ -23,8 +23,8 @@ const entries = recs.filter(r => r.type === 'entry');
 const pantry = recs.filter(r => r.type === 'pantry');
 const purchases = recs.filter(r => r.type === 'purchase').sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
-// The 7 days ending yesterday (the digest goes out Sunday morning, before the week's shopping).
-const from = addDays(today, -7), to = addDays(today, -1);
+// The 7 days ending today: the digest goes out Sunday evening, so this is Monday–Sunday.
+const from = addDays(today, -6), to = today;
 const days = {};
 for (const e of entries) if (e.date >= from && e.date <= to) {
   const m = Number(e.servings) || 1, p = e.per || {}, d = days[e.date] || (days[e.date] = { kcal: 0, protein: 0, fiber: 0, fat: 0 });
