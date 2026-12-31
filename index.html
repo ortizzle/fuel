@@ -104,6 +104,11 @@
   .pi-body { display: none; margin-top: 6px; } .protein-card.open .pi-body { display: block; }
   .pi-head { font-weight: 800; font-size: 16px; } .pi-sub { font-size: 13px; color: var(--ink-mid); margin: 4px 0 8px; line-height: 1.45; }
   .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .seg.seg5 button { padding: 0 10px; font-size: 13.5px; }
+  .home-chip { margin-top: 8px; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px dashed var(--line-strong); color: var(--ink-mid); font-weight: 700; font-size: 13px; }
+  .home-chip.on { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
+  .pill-btn { min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-mid); font-weight: 700; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+  .quick-item.home-row .qinfo { display: block; min-width: 0; } .home-row .qn { font-weight: 700; } .home-row .qs { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; } .home-row .qs .mac { margin: 0; } .home-row.out .qinfo { opacity: .5; }
   .en-goal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 2px 0 12px; }
   .en-goal > div { padding: 7px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
   .en-goal .gl { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; }
@@ -786,6 +791,23 @@ function foodKey(e) {
   return e.barcode ? 'b:' + e.barcode
     : 'n:' + String(e.name || '').trim().toLowerCase() + '|' + String(e.brand || '').trim().toLowerCase();
 }
+/* ---------- At home (Chris, Dec 31, 2026) ----------
+   What's in the kitchen right now, so "What should I eat now?" can suggest from it. A record type
+   of its own (`pantry`), so it rides backups, restore-merge and tombstones like saved meals. The id
+   comes from foodKey, so marking the same food twice (or on two devices) is one record, not two.
+   `out: true` keeps a food you ran out of on the list, greyed, one tap from restocking. */
+function pantryId(f) { let h = 0; const k = foodKey(f); for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0; return 'pan_' + (h >>> 0).toString(36) + '_' + k.length; }
+function pantryItems() { return Object.values(state.data.records).filter(r => r && r.type === 'pantry' && !r.deleted); }
+function pantryOf(f) { const r = state.data.records[pantryId(f)]; return r && r.type === 'pantry' && !r.deleted ? r : null; }
+function setAtHome(f, on) {
+  const id = pantryId(f), now = Date.now(), r = state.data.records[id];
+  if (on) state.data.records[id] = Object.assign({ createdAt: now }, r && !r.deleted ? r : {}, {
+    id, type: 'pantry', key: foodKey(f), name: f.name, brand: f.brand || '', barcode: f.barcode || null, source: f.source || 'quick',
+    serving: f.serving || { label: '1 serving' }, per: cleanPer(f.per || {}), servings: f.servings || 1, out: false, deleted: false, updatedAt: now });
+  else if (r) state.data.records[id] = Object.assign({}, r, { deleted: true, updatedAt: now });
+  saveData();
+}
+function setPantryOut(id, out) { const r = state.data.records[id]; if (!r) return; state.data.records[id] = Object.assign({}, r, { out: !!out, updatedAt: Date.now() }); saveData(); }
 const RECENT_WEEK = 7, RECENT_FREQ_DAYS = 30;
 function recentFoods(limit) {
   const byKey = new Map(), today = AZ.today(), freqFrom = AZ.addDays(today, -(RECENT_FREQ_DAYS - 1));
@@ -1320,6 +1342,15 @@ function mealSelect(value) { return el('select', { 'aria-label': 'Meal' }, MEALS
 function contextSelect(value) { return el('select', { 'aria-label': 'Context' }, CONTEXTS.map(([v, l]) => el('option', { value: v, text: l, selected: v === value ? true : null }))); }
 
 /* ---------- Product card: one known food with a serving size → log it ---------- */
+function homeChip(product, barcode) {
+  const f = Object.assign({}, product, { barcode: product.barcode || barcode || null });
+  if (!f.name || !f.per) return null;
+  const b = el('button', { class: 'home-chip', type: 'button' });
+  const isOn = () => { const r = pantryOf(f); return !!r && !r.out; };
+  const draw = () => { const on = isOn(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '🏠 At home ✓' : '＋ At home'; };
+  b.addEventListener('click', () => { const on = isOn(); setAtHome(f, !on); draw(); toast(on ? 'Removed from At home' : 'Added to At home'); });
+  draw(); return b;
+}
 function renderProductCard(container, product, { source, onAdded, barcode, defaultServings }) {
   let servings = defaultServings || 1, meal = guessMeal(), context = defaultContext(source);
   const per = cleanPer(product.per);
@@ -1351,6 +1382,7 @@ function renderProductCard(container, product, { source, onAdded, barcode, defau
       el('div', { class: 'pserv', text: 'Per ' + ((product.serving && product.serving.label) || '1 serving') + ': ' + fmtK(per.kcal) + ' kcal' }),
       (product.serving && product.serving.unknown) ? el('div', { class: 'pserv', style: 'color:var(--warn);font-weight:600', text: 'No serving size on file — these are per 100 g. Enter the grams you ate below.' }) : null,
       macroText(per, 1, true),
+      homeChip(product, barcode),
       product.per100 && per.kcal ? el('div', { class: 'pserv', text: 'Per 100 g: ' + fmtK(product.per100.kcal) + ' kcal · P ' + fmtG(product.per100.protein) + ' · C ' + fmtG(product.per100.carbs) + ' · F ' + fmtG(product.per100.fat) }) : null));
   const addBtn = el('button', { class: 'btn primary', type: 'button', text: 'Add to log', onclick: () => {
     addEntry({ name: product.name, brand: product.brand, source, barcode: barcode || product.barcode || null, servings, meal, context, serving: product.serving, per });
@@ -1864,6 +1896,8 @@ function eatNowPrompt(L) {
   const es = entriesFor(AZ.today());
   const eaten = es.slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).map(e => { const x = entryTotals(e); return e.time + ' ' + e.name + (e.brand ? ' (' + e.brand + ')' : '') + ' · ' + Math.round(x.kcal) + ' kcal P' + Math.round(x.protein) + ' F' + Math.round(x.fat) + ' fiber ' + Math.round(x.fiber); });
   const mine = recentFoods(40).slice(0, 30).map(f => { const m = f.servings || 1, p = f.per; return f.name + (f.brand ? ' (' + f.brand + ')' : '') + ' · ' + fmtServ(m) + ' × ' + ((f.serving && f.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m); });
+  const home = pantryItems().filter(r => !r.out).slice(0, 40).map(r => { const m = r.servings || 1, p = r.per; return r.name + (r.brand ? ' (' + r.brand + ')' : '') + ' · ' + ((r.serving && r.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m); });
+  const ranOut = pantryItems().filter(r => r.out).map(r => r.name);
   const hm = AZ.timeHM(), mv = L.mv;
   return 'Suggest what the user could eat right now, from a personal food log. It is ' + hm + ' Arizona time (' + mealLabel(guessMeal()).toLowerCase() + ' time). ' +
     (profileContext() ? profileContext() + ' ' : '') +
@@ -1871,10 +1905,12 @@ function eatNowPrompt(L) {
     ', protein ' + L.protein + ' g, carbs ' + L.carbs + ' g, fat ' + L.fat + ' g, fiber ' + L.fiber + ' g. Negative means already over. ' +
     (mv.n ? 'They moved ' + mv.minutes + ' min today: ' + mv.items.map(i => (i.title || KIND_LABEL[i.kind]) + (i.time ? ' at ' + i.time : '')).join(', ') + '. Favor recovery: protein with some carbs. ' : 'No workout today. ') +
     '\nEaten so far today:\n' + (eaten.join('\n') || 'nothing yet') +
-    '\nFoods they have logged lately (likely at home):\n' + (mine.join('\n') || 'none yet') +
+    (home.length ? '\nAt home right now (the user keeps this list):\n' + home.join('\n') : '') +
+    (ranOut.length ? '\nRan out of (do not suggest): ' + ranOut.join(', ') : '') +
+    '\nFoods they have logged lately' + (home.length ? '' : ' (likely at home)') + ':\n' + (mine.join('\n') || 'none yet') +
     '\n\nGive 4 options that fit what is left, prioritizing protein and fiber and staying inside the fat left. If dinner is still ahead, size a snack so dinner still fits, and say so. ' +
-    'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
-    'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","ingredients":["each item with its amount, max 5, short"],"steps":["up to 3 very short steps; empty array if nothing to make"],"grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_recent":boolean}]}';
+    (home.length ? 'Build from what is at home first (set from_home true when every main ingredient is on that list), then their logged foods (from_recent true); at most 1 option may need something they do not have. ' : 'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. ') + 'Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
+    'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","ingredients":["each item with its amount, max 5, short"],"steps":["up to 3 very short steps; empty array if nothing to make"],"grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_home":boolean,"from_recent":boolean}]}';
 }
 function parseEatNow(raw) {
   const obj = parseJSONLoose(raw);
@@ -1883,7 +1919,7 @@ function parseEatNow(raw) {
     name: String((it && it.name) || 'Idea').slice(0, 60),
     ingredients: (Array.isArray(it && it.ingredients) ? it.ingredients : String((it && it.portion) || '').split(/,\s*/)).map(x => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 6),
     steps: (Array.isArray(it && it.steps) ? it.steps : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean).slice(0, 4),
-    grams: it && Number(it.grams) > 0 ? Number(it.grams) : null, why: String((it && it.why) || '').slice(0, 100), mine: !!(it && it.from_recent),
+    grams: it && Number(it.grams) > 0 ? Number(it.grams) : null, why: String((it && it.why) || '').slice(0, 100), home: !!(it && it.from_home), mine: !!(it && it.from_recent) && !(it && it.from_home),
     per: cleanPer({ kcal: it && it.kcal, protein: it && it.protein_g, carbs: it && it.carbs_g, fat: it && it.fat_g, fiber: it && it.fiber_g })
   })).filter(it => it.per.kcal > 0);
   if (!items.length) throw new Error('BAD_JSON');
@@ -1909,7 +1945,7 @@ function eatNowList(body, r, L) {
       const s = openSheet({ title: it.name, sub: 'Adjust the portion, then add it' }), holder = el('div'); s.body.appendChild(holder);
       renderProductCard(holder, { name: it.name, brand: '', serving: { label: it.ingredients.join(', ').slice(0, 120) || '1 serving', grams: it.grams }, per: it.per, image: null }, { source: 'ai', onAdded: () => { closeSheet(); eatNowCache = null; } }); } });
     list.appendChild(el('div', { class: 'en-card' },
-      el('div', { class: 'en-top' }, el('span', { class: 'nm', text: (it.mine ? '★ ' : '') + it.name }), el('span', { class: 'kc' }, fmtK(it.per.kcal), el('small', { text: 'kcal' }))),
+      el('div', { class: 'en-top' }, el('span', { class: 'nm', text: (it.home ? '🏠 ' : it.mine ? '★ ' : '') + it.name }), el('span', { class: 'kc' }, fmtK(it.per.kcal), el('small', { text: 'kcal' }))),
       macroText(it.per, 1, 'short'),
       el('div', { class: 'en-fit' }, fit('p', 'Protein', it.per.protein, L.protein, 'protein'), fit('fb', 'Fiber', it.per.fiber, L.fiber, 'fiber')),
       it.ingredients.length ? el('ul', { class: 'en-ing' }, it.ingredients.map(t => el('li', { text: t }))) : null,
@@ -1919,7 +1955,7 @@ function eatNowList(body, r, L) {
       el('div', { class: 'en-act' }, el('div', { style: 'min-width:0' }, it.why ? el('div', { class: 'en-why', text: it.why }) : null, steps ? stepBtn : null), add)));
   }
   body.appendChild(list);
-  body.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: (r.items.some(x => x.mine) ? '★ = built from foods you\'ve logged lately. ' : '') + 'Numbers are Claude\'s estimates; adjust before adding.' }));
+  body.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: (r.items.some(x => x.home) ? '🏠 = made from what\'s at home. ' : '') + (r.items.some(x => x.mine) ? '★ = built from foods you\'ve logged lately. ' : '') + (pantryItems().length ? '' : 'Mark what\'s at home (Add → Home) for ideas from your kitchen. ') + 'Numbers are Claude\'s estimates; adjust before adding.' }));
 }
 async function openEatNowSheet() {
   const L = eatNowLeft();
@@ -2557,8 +2593,11 @@ function cameraErrorMessage(e) {
 /* =====================================================================
    9. Capture flows
    ===================================================================== */
-function openScanSheet() {
-  const s = openSheet({ title: 'Scan barcode', sub: 'Aim at the UPC / EAN on the package' });
+function openScanSheet(opts) {
+  // Pantry mode (the Home tab's "Scan groceries in"): each product found goes on the At home list
+  // instead of the log, and the camera starts again for the next one.
+  const pantry = !!(opts && opts.pantry), added = [];
+  const s = openSheet({ title: pantry ? 'Scan groceries in' : 'Scan barcode', sub: pantry ? 'Each item you scan goes on your At home list — nothing is logged' : 'Aim at the UPC / EAN on the package' });
   const video = el('video', { playsinline: true, muted: true, autoplay: true });
   video.muted = true; video.setAttribute('playsinline', 'true');
   const box = el('div', { class: 'scan-box' }, video, el('div', { class: 'reticle' }));
@@ -2582,7 +2621,13 @@ function openScanSheet() {
       const r = await FoodDB.lookupBarcode(code, (m) => statusLine(status, m, 'busy'));
       if (r.product) {
         statusLine(status, (r.from === 'local' ? 'Remembered from an earlier scan' : r.from === 'usda' ? 'Found in USDA FoodData Central' : 'Found in Open Food Facts') + ' · ' + code);
-        renderProductCard(result, r.product, { source: 'upc', barcode: code, onAdded: () => closeSheet() });
+        if (pantry) {
+          const f = Object.assign({}, r.product, { barcode: code, source: 'upc' });
+          setAtHome(f, true); FoodDB.rememberProduct(f); added.unshift(f.name);
+          statusLine(status, '🏠 Added ' + f.name + ' · scan the next one');
+          clear(result); result.append(el('div', { class: 'note', text: 'Added this time (' + added.length + '):' }), el('ul', { class: 'en-ing', style: 'grid-template-columns:1fr' }, added.slice(0, 12).map(n => el('li', { text: n }))));
+          setTimeout(startCam, 900);
+        } else renderProductCard(result, r.product, { source: 'upc', barcode: code, onAdded: () => closeSheet() });
       } else notFound(code, r);
     } catch (e) {
       const m = String((e && e.message) || e);
@@ -2596,6 +2641,7 @@ function openScanSheet() {
   };
   const notFoundButtons = (code, container, isError) => {
     clear(container);
+    if (pantry) { container.append(el('button', { class: 'btn ghost', type: 'button', text: 'Scan the next one', onclick: () => { clear(container); startCam(); } })); return; }
     container.append(
       el('div', { class: 'note', text: isError ? 'You can still log it:' : 'No match — but the label on the package has everything we need:' }),
       el('button', { class: 'btn primary', type: 'button', text: 'Photograph the Nutrition Facts label', onclick: () => openPhotoSheet({ barcode: code }) }),
@@ -2728,11 +2774,12 @@ function openAddSheet({ tab, prefill } = {}) {
   const start = tab || ((recentFoods(1).length || savedMeals().length) ? 'recent' : 'quick');
   const s = openSheet({ title: 'Add food', sub: 'What you eat often, or something new' });
   const pane = el('div');
-  const tabs = segControl([['recent', 'Recent'], ['quick', 'Quick'], ['describe', 'Describe'], ['custom', 'Custom']], start, (key) => show(key));
+  const tabs = segControl([['recent', 'Recent'], ['home', 'Home'], ['quick', 'Quick'], ['describe', 'Describe'], ['custom', 'Custom']], start, (key) => show(key), 'seg5');
   s.body.append(tabs, el('div', { style: 'height:12px' }), pane);
   const show = (key) => {
     clear(pane);
     if (key === 'recent') renderRecentTab(pane, show);
+    else if (key === 'home') renderHomeTab(pane);
     else if (key === 'quick') renderQuickTab(pane);
     else if (key === 'describe') renderDescribeTab(pane);
     else renderCustomTab(pane, prefill);
@@ -2740,6 +2787,38 @@ function openAddSheet({ tab, prefill } = {}) {
   show(start);
 }
 
+function renderHomeTab(pane) {
+  const picked = el('div'), body = el('div');
+  const search = el('input', { type: 'search', placeholder: 'Search what\'s at home…', 'aria-label': 'Search what is at home', autocomplete: 'off' });
+  const scanBtn = el('button', { class: 'btn', type: 'button', text: 'Scan groceries in', onclick: () => openScanSheet({ pantry: true }) });
+  const draw = () => {
+    clear(body);
+    const q = search.value.trim().toLowerCase();
+    const all = pantryItems().filter(r => !q || (r.name + ' ' + (r.brand || '')).toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    const have = all.filter(r => !r.out), gone = all.filter(r => r.out);
+    if (!all.length) {
+      body.appendChild(el('div', { class: 'empty', style: 'padding:20px 12px' },
+        el('h3', { text: q ? 'Nothing matches' : 'Nothing marked yet' }),
+        el('p', { text: q ? 'Try another word.' : 'Scan groceries as you put them away, or tap “＋ At home” on any food. “What should I eat now?” suggests from this list first.' })));
+      return;
+    }
+    const row = (r) => {
+      const n = r.per.kcal * (r.servings || 1);
+      return el('div', { class: 'quick-item home-row' + (r.out ? ' out' : ''), style: 'gap:6px' },
+        el('button', { type: 'button', class: 'qinfo', style: 'flex:1;text-align:left;min-height:44px', onclick: () => {
+          renderProductCard(picked, r, { source: r.source || 'quick', barcode: r.barcode, defaultServings: r.servings, onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest' }); } },
+          el('div', { class: 'qn', text: r.name }),
+          el('div', { class: 'qs' }, el('span', { text: (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + ' · ' + fmtK(n) + ' kcal' }), macroText(r.per, r.servings || 1, 'short'))),
+        el('button', { class: 'pill-btn', type: 'button', 'aria-label': (r.out ? 'Restock ' : 'Ran out of ') + r.name, text: r.out ? 'Restock' : 'Ran out', onclick: () => { setPantryOut(r.id, !r.out); draw(); } }),
+        r.out ? el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => { setAtHome(r, false); draw(); toast('Removed'); } }, svgIcon(ICON.close, 18)) : null);
+    };
+    if (have.length) { body.appendChild(el('div', { class: 'note', style: 'margin:4px 0 6px', text: 'At home · ' + have.length })); body.appendChild(el('div', { class: 'quick-list' }, have.map(row))); }
+    if (gone.length) { body.appendChild(el('div', { class: 'note', style: 'margin:14px 0 6px', text: 'Ran out' })); body.appendChild(el('div', { class: 'quick-list' }, gone.map(row))); }
+  };
+  search.addEventListener('input', draw);
+  pane.append(scanBtn, el('div', { style: 'height:10px' }), search, picked, el('div', { style: 'height:8px' }), body);
+  draw();
+}
 function renderRecentTab(pane, switchTab) {
   const picked = el('div');
   const body = el('div');
@@ -3625,7 +3704,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
