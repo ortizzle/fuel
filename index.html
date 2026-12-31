@@ -111,6 +111,13 @@
   .quick-item.home-row .qinfo { display: block; min-width: 0; } .home-row .qn { font-weight: 700; } .home-row .qs { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; } .home-row .qs .mac { margin: 0; } .home-row.out .qinfo { opacity: .5; }
   .quick-item.shelf-row { align-items: flex-start; gap: 10px; cursor: pointer; } .quick-item.shelf-row input.sel { margin-top: 12px; }
   .shelf-tag { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-top: 3px; } .shelf-tag.ok { color: var(--ok); } .shelf-tag.warn { color: var(--warn); }
+  .home-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .home-actions .btn { padding: 0 8px; }
+  .ecost, .mcost { color: var(--ink); font-weight: 700; }
+  .k-h { font-size: 12px; font-weight: 800; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; margin: 10px 0 4px; }
+  .k-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); } .k-row .pn { font-weight: 700; font-size: 14px; } .k-row .ps { font-size: 12px; color: var(--ink-dim); } .k-btns { display: flex; gap: 6px; flex-shrink: 0; }
+  #kitchen .card { margin-top: 12px; }
+  .receipt-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 8px; } .receipt-head .pn { font-weight: 800; } .receipt-head .ps { font-size: 12.5px; color: var(--ink-dim); } .receipt-head .kc { font-weight: 800; font-size: 18px; }
+  .rc-top { display: flex; justify-content: space-between; gap: 8px; } .rc-top b { font-variant-numeric: tabular-nums; }
   .en-goal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 2px 0 12px; }
   .en-goal > div { padding: 7px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
   .en-goal .gl { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; }
@@ -382,6 +389,7 @@
     <div id="workout-strip" class="move-card hidden"></div>
     <div id="weight-nudge"></div>
     <div id="protein-ideas"></div>
+    <div id="kitchen"></div>
     <div id="day-ai"></div>
     <section id="log"></section>
   </section>
@@ -810,6 +818,71 @@ function setAtHome(f, on) {
   saveData();
 }
 function setPantryOut(id, out) { const r = state.data.records[id]; if (!r) return; state.data.records[id] = Object.assign({}, r, { out: !!out, updatedAt: Date.now() }); saveData(); }
+/* ---------- Groceries (Chris, Jan 2027: receipts → what's at home, what meals cost, what to use or buy) ----------
+   A receipt becomes one `purchase` record (rides backup, restore-merge and tombstones) and puts each
+   food on the At home list with its price per serving, purchase date and how long it usually keeps.
+   Everything after that is arithmetic on the log, no Claude: cost per entry and meal, servings used
+   since purchase, "use soon", "probably out" and the shopping list. Receipts come in two ways: a photo
+   here (Claude, your key), or decoded in a Claude chat and imported as a `fuel-receipt` file. */
+function strHash(t) { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function purchases() { return Object.values(state.data.records).filter(r => r && r.type === 'purchase' && !r.deleted).sort((a, b) => String(b.date).localeCompare(String(a.date))); }
+function normReceipt(raw) {
+  const o = typeof raw === 'string' ? parseJSONLoose(raw) : raw;
+  if (!o || !Array.isArray(o.items)) throw new Error('BAD_JSON');
+  const n = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+  const items = o.items.filter(it => it && it.name && it.food !== false).map(it => {
+    const base = parseEstimate({ items: [{ name: it.name, portion: it.serving_label || it.portion || '1 serving', grams: it.serving_grams != null ? it.serving_grams : it.grams, from_label: !!it.from_label || !!String(it.brand || '').trim(),
+      kcal: it.kcal, protein_g: it.protein_g, carbs_g: it.carbs_g, fat_g: it.fat_g, fiber_g: it.fiber_g, confidence: it.confidence }] }).items[0];
+    if (!base) return null;
+    const qty = Math.max(1, n(it.qty) || 1), servingsPer = Math.max(0, n(it.servings_per_package)), price = Math.max(0, n(it.price));
+    return Object.assign(base, { brand: String(it.brand || '').slice(0, 60), qty, price, servingsPer, size: String(it.size_label || '').slice(0, 40),
+      shelfDays: Math.max(0, Math.round(n(it.shelf_days))) || null, costPer: price && servingsPer ? price / (qty * servingsPer) : null });
+  }).filter(Boolean);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : AZ.today();
+  return { store: String(o.store || 'Groceries').slice(0, 40), date, total: n(o.total) || null, items, notes: String(o.notes || '').slice(0, 200) };
+}
+function applyReceipt(r, picked) {
+  const items = r.items.filter((it, i) => !picked || picked.has(i));
+  const id = 'pur_' + r.date + '_' + strHash(r.store + '|' + r.date + '|' + (r.total || '') + '|' + r.items.map(i => i.name).join(','));
+  const now = Date.now(), prev = state.data.records[id];
+  state.data.records[id] = { id, type: 'purchase', date: r.date, store: r.store, total: r.total,
+    items: items.map(it => ({ key: foodKey(it), name: it.name, brand: it.brand, qty: it.qty, price: it.price, size: it.size, servingsPer: it.servingsPer, costPer: it.costPer, shelfDays: it.shelfDays, serving: { label: it.portion, grams: it.grams }, per: it.per })),
+    createdAt: (prev && prev.createdAt) || now, updatedAt: now };
+  for (const it of items) {
+    setAtHome({ name: it.name, brand: it.brand, serving: { label: it.portion, grams: it.grams }, per: it.per, source: 'receipt' }, true);
+    const pid = pantryId(it), rec = state.data.records[pid];
+    if (rec) state.data.records[pid] = Object.assign({}, rec, { boughtOn: r.date, bought: it.qty * (it.servingsPer || 0) || null, shelfDays: it.shelfDays, costPer: it.costPer, purchaseId: id, snoozeUntil: null, updatedAt: now });
+  }
+  saveData();
+  return items.length;
+}
+// The newest price per serving for each food, by the same key the log and the At home list use.
+function costIndex() {
+  const idx = new Map();
+  for (const p of purchases().slice().reverse()) for (const it of p.items || []) if (it.costPer) idx.set(it.key, it.costPer);
+  return idx;
+}
+function entryCost(e, idx) { const c = (idx || costIndex()).get(foodKey(e)); return c ? c * (e.servings || 1) : null; }
+function fmtMoney(v) { return '$' + (Number(v) || 0).toFixed(2); }
+function servingsUsed(rec) {
+  if (!rec.boughtOn) return 0; const k = rec.key || foodKey(rec); let n = 0;
+  for (const e of Object.values(state.data.records)) if (e && e.type === 'entry' && !e.deleted && (e.date || '') >= rec.boughtOn && foodKey(e) === k) n += Number(e.servings) || 1;
+  return n;
+}
+// Zero-token reminders: what to use soon, what's probably gone, and the shopping list.
+function kitchenState() {
+  const today = AZ.today(), soon = [], gone = [], buy = [];
+  for (const r of pantryItems()) {
+    if (r.out) { buy.push(r); continue; }
+    if (!r.boughtOn || (r.snoozeUntil && r.snoozeUntil >= today)) continue;
+    const used = servingsUsed(r), left = r.bought ? Math.max(0, r.bought - used) : null, age = AZ.daysBetween(r.boughtOn, today);
+    const it = { r, used, left, age };
+    if (r.bought && used >= r.bought) gone.push(it);
+    else if (r.shelfDays && r.shelfDays <= 21 && age >= r.shelfDays - 2) soon.push(Object.assign(it, { by: AZ.addDays(r.boughtOn, r.shelfDays) }));
+  }
+  soon.sort((a, b) => String(a.by).localeCompare(String(b.by)));
+  return { soon, gone, buy };
+}
 const RECENT_WEEK = 7, RECENT_FREQ_DAYS = 30;
 function recentFoods(limit) {
   const byKey = new Map(), today = AZ.today(), freqFrom = AZ.addDays(today, -(RECENT_FREQ_DAYS - 1));
@@ -1026,7 +1099,7 @@ function profileContext() {
 /* =====================================================================
    4. Rendering — log view
    ===================================================================== */
-function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderWeightNudge(); renderProteinIdeas(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
+function render() { renderHeader(); OrtizDrive.mountBar($('drive-bar'), { className: 'btn' }); renderSummary(); renderWorkoutStrip(); renderWeightNudge(); renderProteinIdeas(); renderKitchen(); renderDayAI(); renderLog(); if (state.view === 'insights') renderInsights(); }
 
 function renderHeader() {
   const lbl = $('date-label'); clear(lbl);
@@ -1154,6 +1227,43 @@ function proteinIdeaFoods(gap, snack) {
   take(mine, 2); take(quick, 4);
   return out;
 }
+function mealCostText(group, idx) {
+  const cs = group.map(e => entryCost(e, idx)).filter(c => c != null); if (!cs.length) return null;
+  return el('span', { class: 'mcost', text: (cs.length < group.length ? ' · ≈ ' : ' · ') + fmtMoney(cs.reduce((a, b) => a + b, 0)) + (cs.length < group.length ? ' (' + cs.length + ' of ' + group.length + ' priced)' : '') });
+}
+/* ---------- Kitchen card (today only; collapsed like the Move card) ---------- */
+function renderKitchen() {
+  const box = $('kitchen'); if (!box) return; clear(box);
+  if (state.date !== AZ.today() || state.view === 'insights' || !pantryItems().length) return;
+  const K = kitchenState(), n = K.soon.length + K.gone.length;
+  if (!n && !K.buy.length) return;
+  const face = [K.soon.length ? K.soon.length + ' to use soon' : '', K.gone.length ? K.gone.length + ' probably gone' : '', K.buy.length ? K.buy.length + ' to buy' : ''].filter(Boolean).join(' · ');
+  const card = el('section', { class: 'card protein-card kitchen-card' + (state.kitchenOpen ? ' open' : '') });
+  card.appendChild(el('button', { class: 'pi-toggle', type: 'button', 'aria-expanded': String(!!state.kitchenOpen), onclick: () => { state.kitchenOpen = !state.kitchenOpen; renderKitchen(); } },
+    el('span', {}, el('span', { class: 'pi-head', text: '🧺 Kitchen' }), el('span', { class: 'pi-face', text: face })), el('span', { class: 'chev', 'aria-hidden': 'true', text: '›' })));
+  const body = el('div', { class: 'pi-body' }), redo = () => { renderKitchen(); };
+  const row = (title, sub, ...btns) => el('div', { class: 'k-row' }, el('div', { style: 'min-width:0' }, el('div', { class: 'pn', text: title }), el('div', { class: 'ps', text: sub })), el('div', { class: 'k-btns' }, ...btns));
+  const pill = (t, fn) => el('button', { class: 'pill-btn', type: 'button', text: t, onclick: fn });
+  if (K.soon.length) {
+    body.appendChild(el('div', { class: 'k-h', text: 'Use soon' }));
+    K.soon.forEach(x => body.appendChild(row(x.r.name, 'Bought ' + x.age + (x.age === 1 ? ' day' : ' days') + ' ago · ' + (x.left != null ? fmtServ(x.left) + ' of ' + fmtServ(x.r.bought) + ' servings left · ' : '') + (x.by < AZ.today() ? 'was best by ' : 'best by ') + AZ.pretty(x.by),
+      pill('Ran out', () => { setPantryOut(x.r.id, true); redo(); }))));
+    body.appendChild(el('button', { class: 'link-btn', type: 'button', onclick: openEatNowSheet }, svgIcon(ICON.spark, 18), 'Ideas that use these'));
+  }
+  if (K.gone.length) {
+    body.appendChild(el('div', { class: 'k-h', text: 'Probably gone' }));
+    K.gone.forEach(x => body.appendChild(row(x.r.name, 'You\'ve logged ' + fmtServ(x.used) + ' of ' + fmtServ(x.r.bought) + ' servings since ' + AZ.pretty(x.r.boughtOn),
+      pill('Ran out', () => { setPantryOut(x.r.id, true); redo(); }),
+      pill('Still have it', () => { const r = state.data.records[x.r.id]; state.data.records[x.r.id] = Object.assign({}, r, { snoozeUntil: AZ.addDays(AZ.today(), 4), updatedAt: Date.now() }); saveData(); redo(); }))));
+  }
+  if (K.buy.length) {
+    body.appendChild(el('div', { class: 'k-h', text: 'To buy' }));
+    const names = K.buy.map(r => r.name + (r.brand ? ' (' + r.brand + ')' : ''));
+    body.appendChild(el('ul', { class: 'en-ing', style: 'grid-template-columns:1fr 1fr;margin-bottom:6px' }, names.map(t => el('li', { text: t }))));
+    body.appendChild(el('button', { class: 'link-btn', type: 'button', onclick: () => { (navigator.clipboard ? navigator.clipboard.writeText(names.join('\n')) : Promise.reject()).then(() => toast('Shopping list copied')).catch(() => toast('Could not copy')); } }, 'Copy shopping list'));
+  }
+  card.appendChild(body); box.appendChild(card);
+}
 function renderProteinIdeas() {
   const box = $('protein-ideas'); clear(box);
   if (state.date !== AZ.today() || state.view === 'insights') return;
@@ -1253,6 +1363,7 @@ function renderLog() {
     .concat(workouts.map(w => ({ at: w.time || '99:99', order: 50, workout: w })))
     .concat(howlersItems.map(w => ({ at: '99:99', order: 50, workout: w })))
     .sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
+  const cIdx = costIndex();
   for (const slot of timeline) {
     if (slot.workout) { log.appendChild(workoutCard(slot.workout)); continue; }
     const { mealKey, mealName, group } = slot.meal;
@@ -1263,7 +1374,7 @@ function renderLog() {
       el('div', { class: 'meal-head' },
         el('div', { class: 'mh-row' }, el('span', { class: 'meal-title', text: mealName }), el('span', { class: 'meal-kcal' }, el('b', { text: fmtK(kcal) }), el('small', { text: 'kcal' }))),
         tk ? el('div', { class: 'mh-share', role: 'img', 'aria-label': Math.round(share * 100) + '% of the day\'s calorie target' }, el('i', { style: 'width:' + Math.min(100, share * 100).toFixed(1) + '%' })) : null,
-        el('div', { class: 'mh-sub' }, tk ? el('span', { text: Math.round(share * 100) + '% of the day\'s target' }) : el('span'), macroText(mt, 1, 'short'))));
+        el('div', { class: 'mh-sub' }, el('span', {}, tk ? Math.round(share * 100) + '% of the day\'s target' : '', mealCostText(group, cIdx)), macroText(mt, 1, 'short'))));
     for (const e of group.slice().sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')) || (a.createdAt || 0) - (b.createdAt || 0))) {
       const tot = entryTotals(e);
       // Each piece is its own nowrap span so a long line breaks at a separator rather than
@@ -1271,7 +1382,8 @@ function renderLog() {
       const bits = [e.brand ? el('span', { class: 'ebrand', text: e.brand }) : null,
         el('span', { text: fmtServ(e.servings) + ' × ' + (e.serving.label || '1 serving') }),
         el('span', { text: contextLabel(e.context) }),
-        e.time ? el('span', { text: e.time }) : null].filter(Boolean);
+        e.time ? el('span', { text: e.time }) : null,
+        entryCost(e, cIdx) != null ? el('span', { class: 'ecost', text: fmtMoney(entryCost(e, cIdx)) }) : null].filter(Boolean);
       const meta = el('div', { class: 'meta' });
       // The separator rides inside the span before it, so a wrap leaves a trailing "·" on the
       // line above rather than starting the next line with one.
@@ -1898,7 +2010,8 @@ function eatNowPrompt(L) {
   const es = entriesFor(AZ.today());
   const eaten = es.slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).map(e => { const x = entryTotals(e); return e.time + ' ' + e.name + (e.brand ? ' (' + e.brand + ')' : '') + ' · ' + Math.round(x.kcal) + ' kcal P' + Math.round(x.protein) + ' F' + Math.round(x.fat) + ' fiber ' + Math.round(x.fiber); });
   const mine = recentFoods(40).slice(0, 30).map(f => { const m = f.servings || 1, p = f.per; return f.name + (f.brand ? ' (' + f.brand + ')' : '') + ' · ' + fmtServ(m) + ' × ' + ((f.serving && f.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m); });
-  const home = pantryItems().filter(r => !r.out).slice(0, 40).map(r => { const m = r.servings || 1, p = r.per; return r.name + (r.brand ? ' (' + r.brand + ')' : '') + ' · ' + ((r.serving && r.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m); });
+  const soonKeys = new Set(kitchenState().soon.map(x => x.r.id));
+  const home = pantryItems().filter(r => !r.out).slice(0, 40).map(r => { const m = r.servings || 1, p = r.per; return (soonKeys.has(r.id) ? '[USE SOON] ' : '') + r.name + (r.brand ? ' (' + r.brand + ')' : '') + ' · ' + ((r.serving && r.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m) + (r.costPer ? ' · $' + r.costPer.toFixed(2) + ' a serving' : ''); });
   const ranOut = pantryItems().filter(r => r.out).map(r => r.name);
   const hm = AZ.timeHM(), mv = L.mv;
   return 'Suggest what the user could eat right now, from a personal food log. It is ' + hm + ' Arizona time (' + mealLabel(guessMeal()).toLowerCase() + ' time). ' +
@@ -1911,7 +2024,7 @@ function eatNowPrompt(L) {
     (ranOut.length ? '\nRan out of (do not suggest): ' + ranOut.join(', ') : '') +
     '\nFoods they have logged lately' + (home.length ? '' : ' (likely at home)') + ':\n' + (mine.join('\n') || 'none yet') +
     '\n\nGive 4 options that fit what is left, prioritizing protein and fiber and staying inside the fat left. If dinner is still ahead, size a snack so dinner still fits, and say so. ' +
-    (home.length ? 'Build from what is at home first (set from_home true when every main ingredient is on that list), then their logged foods (from_recent true); at most 1 option may need something they do not have. ' : 'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. ') + 'Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
+    (home.length ? 'Build from what is at home first (set from_home true when every main ingredient is on that list), then their logged foods (from_recent true); at most 1 option may need something they do not have. Use [USE SOON] items in at least one option when they fit. ' : 'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. ') + 'Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
     'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","ingredients":["each item with its amount, max 5, short"],"steps":["up to 3 very short steps; empty array if nothing to make"],"grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_home":boolean,"from_recent":boolean}]}';
 }
 function parseEatNow(raw) {
@@ -2758,6 +2871,65 @@ function renderShelfResults(result, res) {
   refresh();
   result.append(list, el('div', { style: 'height:10px' }), addBtn);
 }
+function receiptPrompt() {
+  return 'This is a photo of a grocery receipt. Decode each FOOD or drink line into a real product: expand store abbreviations (e.g. "GRK YGRT 0% 32OZ" → Fage Total 0% Greek yogurt, 32 oz). ' +
+    'Ignore non-food lines (household, paper goods, bags, deposits, tax), and never include card numbers, loyalty IDs, cashier names, addresses or phone numbers. Price is the line total after any discount on it. ' +
+    'For each food give its package size, servings per package, one serving with grams, nutrition for one serving from the usual label or USDA values, and shelf_days: how many days it typically stays good from purchase if stored normally (fresh berries 4, bagged salad 5, raw chicken 2, milk 10, yogurt 14, eggs 28, bread 6, frozen or shelf-stable 180). ' +
+    'Respond with ONLY valid JSON, no markdown fences: {"store":"store name","date":"YYYY-MM-DD","total":number or null,"items":[{"name":"product","brand":"string or empty","qty":number,"price":number,"size_label":"e.g. 32 oz","servings_per_package":number,"serving_label":"e.g. 3/4 cup (170 g)","serving_grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"shelf_days":number,"confidence":"low" or "medium" or "high"}],"notes":"one short sentence on anything you could not read"}';
+}
+function openReceiptSheet(preset) {
+  const s = openSheet({ title: 'Add a receipt', sub: 'Groceries go on your At home list with what they cost' });
+  const status = el('div', { class: 'status hidden' }), result = el('div'), gate = el('div');
+  const takeIn = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden', 'aria-label': 'Take a photo of a receipt' });
+  const fileIn = el('input', { type: 'file', accept: 'application/json,.json', class: 'hidden', 'aria-label': 'Receipt file from a Claude chat' });
+  const takeBtn = el('button', { class: 'btn primary', type: 'button', text: 'Photo the receipt', onclick: () => takeIn.click() });
+  const fileBtn = el('button', { class: 'btn', type: 'button', text: 'Import from chat', onclick: () => fileIn.click() });
+  s.body.append(gate, el('div', { class: 'btn-row', style: 'margin-top:0' }, takeBtn, fileBtn),
+    el('div', { class: 'note', style: 'margin-top:8px', text: 'Photo uses Claude with your key (about 1–2¢). To spend nothing, send the receipt photo to Claude in your chat, ask for a Fuel receipt file, and import it here.' }),
+    status, result, takeIn, fileIn);
+  (async () => { await AI.ready; if (!AI.mode() || !AI.canImages()) { takeBtn.disabled = true; gate.appendChild(el('div', { class: 'note', text: !AI.mode() ? 'Receipt photos need your Claude API key (Settings). Import from chat works without one.' : 'This preview can\'t send images to Claude; Import from chat still works.' })); } })();
+  const show = (r) => { status.classList.add('hidden'); renderReceiptResults(result, r); };
+  takeIn.addEventListener('change', async () => {
+    const f = takeIn.files && takeIn.files[0]; takeIn.value = ''; if (!f) return; clear(result);
+    statusLine(status, 'Reading the receipt… usually 10–30 seconds', 'busy');
+    try { show(normReceipt(await AI.json(receiptPrompt(), { imageBlob: await shrinkImage(f, 2000, 0.85), tier: 'default' }))); }
+    catch (e) { statusLine(status, aiErrorMessage(e), 'err'); }
+  });
+  fileIn.addEventListener('change', async () => {
+    const f = fileIn.files && fileIn.files[0]; fileIn.value = ''; if (!f) return; clear(result);
+    try { const o = JSON.parse(await f.text()); show(normReceipt(o.receipt || o)); }
+    catch (e) { statusLine(status, 'That file isn\'t a Fuel receipt.', 'err'); }
+  });
+  if (preset) show(preset);
+}
+function renderReceiptResults(result, r) {
+  clear(result);
+  if (!r.items.length) { result.appendChild(el('div', { class: 'status err' }, el('span', { text: 'No food lines found on that receipt.' }))); return; }
+  const pick = new Set(r.items.map((it, i) => it.confidence === 'low' ? -1 : i).filter(i => i >= 0));
+  const addBtn = el('button', { class: 'btn primary', type: 'button' });
+  const refresh = () => { addBtn.textContent = pick.size ? 'Add ' + pick.size + ' to At home' : 'Nothing ticked'; addBtn.disabled = !pick.size; };
+  const spent = r.items.reduce((a, it) => a + (it.price || 0), 0);
+  result.appendChild(el('div', { class: 'receipt-head' }, el('div', {}, el('div', { class: 'pn', text: r.store }), el('div', { class: 'ps', text: AZ.pretty(r.date) + ' · ' + r.items.length + ' foods' + (r.notes ? ' · ' + r.notes : '') })),
+    el('div', { class: 'kc', text: fmtMoney(spent) })));
+  const list = el('div', { class: 'quick-list' });
+  r.items.forEach((it, i) => {
+    const cb = el('input', { type: 'checkbox', class: 'sel', 'aria-label': 'Add ' + it.name, checked: pick.has(i) ? true : null });
+    cb.addEventListener('change', () => { if (cb.checked) pick.add(i); else pick.delete(i); refresh(); });
+    list.appendChild(el('label', { class: 'quick-item home-row shelf-row' }, cb,
+      el('div', { class: 'qinfo' },
+        el('div', { class: 'rc-top' }, el('span', { class: 'qn', text: (it.qty > 1 ? it.qty + ' × ' : '') + it.name }), el('b', { text: it.price ? fmtMoney(it.price) : '' })),
+        el('div', { class: 'qs' }, el('span', { text: [it.brand, it.size, it.servingsPer ? fmtServ(it.servingsPer) + ' servings' : '', it.costPer ? fmtMoney(it.costPer) + ' a serving' : ''].filter(Boolean).join(' · ') })),
+        el('div', { class: 'qs' }, el('span', { text: it.portion + ' · ' + fmtK(it.per.kcal) + ' kcal' }), macroText(it.per, 1, 'short')),
+        it.confidence === 'low' ? el('div', { class: 'shelf-tag warn', text: 'Couldn\'t decode this line for sure — check it' }) : it.ref ? el('div', { class: 'shelf-tag ok', text: '✓ USDA values for ' + it.ref }) : null)));
+  });
+  addBtn.addEventListener('click', () => {
+    const n = applyReceipt(r, pick); render(); toast('Added ' + n + ' from ' + r.store);
+    clear(result); result.append(el('div', { class: 'status' }, el('span', { text: '🧾 Saved. ' + n + ' foods are on your At home list with their prices; meals that use them now show a cost.' })),
+      el('button', { class: 'btn', type: 'button', text: 'See the At home list', onclick: () => openAddSheet({ tab: 'home' }) }));
+  });
+  refresh();
+  result.append(list, el('div', { style: 'height:10px' }), addBtn);
+}
 function openPhotoSheet({ barcode } = {}) {
   const s = openSheet({ title: 'Photo', sub: barcode ? 'Photograph the Nutrition Facts label for ' + barcode : 'Snap the plate, or a Nutrition Facts label' });
   const status = el('div', { class: 'status hidden' });
@@ -2867,9 +3039,10 @@ function openAddSheet({ tab, prefill } = {}) {
 function renderHomeTab(pane) {
   const picked = el('div'), body = el('div');
   const search = el('input', { type: 'search', placeholder: 'Search what\'s at home…', 'aria-label': 'Search what is at home', autocomplete: 'off' });
-  const scanBtn = el('div', { class: 'btn-row', style: 'margin-top:0' },
-    el('button', { class: 'btn', type: 'button', text: 'Scan groceries', onclick: () => openScanSheet({ pantry: true }) }),
-    el('button', { class: 'btn', type: 'button', text: 'Photo a shelf', onclick: () => openShelfPhotoSheet() }));
+  const scanBtn = el('div', { class: 'home-actions' },
+    el('button', { class: 'btn', type: 'button', text: 'Receipt', onclick: () => openReceiptSheet() }),
+    el('button', { class: 'btn', type: 'button', text: 'Shelf photo', onclick: () => openShelfPhotoSheet() }),
+    el('button', { class: 'btn', type: 'button', text: 'Scan', onclick: () => openScanSheet({ pantry: true }) }));
   const draw = () => {
     clear(body);
     const q = search.value.trim().toLowerCase();
@@ -2887,7 +3060,8 @@ function renderHomeTab(pane) {
         el('button', { type: 'button', class: 'qinfo', style: 'flex:1;text-align:left;min-height:44px', onclick: () => {
           renderProductCard(picked, r, { source: r.source || 'quick', barcode: r.barcode, defaultServings: r.servings, onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest' }); } },
           el('div', { class: 'qn', text: r.name }),
-          el('div', { class: 'qs' }, el('span', { text: (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + ' · ' + fmtK(n) + ' kcal' }), macroText(r.per, r.servings || 1, 'short'))),
+          el('div', { class: 'qs' }, el('span', { text: (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + ' · ' + fmtK(n) + ' kcal' + (r.costPer ? ' · ' + fmtMoney(r.costPer) : '') }), macroText(r.per, r.servings || 1, 'short')),
+          r.bought && !r.out ? el('div', { class: 'shelf-tag', text: fmtServ(Math.max(0, r.bought - servingsUsed(r))) + ' of ' + fmtServ(r.bought) + ' servings left' }) : null),
         el('button', { class: 'pill-btn', type: 'button', 'aria-label': (r.out ? 'Restock ' : 'Ran out of ') + r.name, text: r.out ? 'Restock' : 'Ran out', onclick: () => { setPantryOut(r.id, !r.out); draw(); } }),
         r.out ? el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => { setAtHome(r, false); draw(); toast('Removed'); } }, svgIcon(ICON.close, 18)) : null);
     };
@@ -3280,6 +3454,7 @@ async function restoreFromFile(file, onDone) {
   let parsed;
   try { parsed = JSON.parse(await file.text()); }
   catch (e) { toast('That file is not valid JSON'); return; }
+  if (parsed && parsed.kind === 'fuel-receipt') { try { const r = normReceipt(parsed.receipt || parsed); closeSheet(); openReceiptSheet(r); } catch (e) { toast('That receipt file could not be read'); } return; }
   const incoming = (parsed && parsed.data && parsed.data.records) ? parsed.data : ((parsed && parsed.records) ? parsed : null);
   if (!incoming) { toast('No Fuel data found in that file'); return; }
   const theirs = liveCount(incoming), mine = liveCount(state.data);
@@ -3783,7 +3958,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
