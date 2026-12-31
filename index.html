@@ -1741,7 +1741,7 @@ function parseJSONLoose(raw) {
    For a plain single-ingredient food with a gram weight, the model only guesses the weight and the
    numbers come from these per-100 g USDA (SR Legacy) values. Anything prepared (fried, breaded, sauced,
    in a dish) or raw meat is left as the model estimated it. ---------- */
-const PLAIN_PREP = /fried|bread|batter|crisp|crust|sauce|glaze|teriyaki|bbq|barbecue|buffalo|parm|nugget|tenders?\b|strips?\b|wing|salad|sandwich|wrap|burrito|taco|bowl|soup|stew|curry|stir|casserole|pasta|pizza|\bpie\b|smoothie|shake|bar\b|chip|cake|bread|muffin|cookie|butter|honey|sweetened|flavou?r|vanilla|candied|dried|juice|raw\b/i;
+const PLAIN_PREP = /&|\band\b|\bwith\b|fried|bread|batter|crisp|crust|sauce|glaze|teriyaki|bbq|barbecue|buffalo|parm|nugget|tenders?\b|strips?\b|wing|salad|sandwich|wrap|burrito|taco|bowl|soup|stew|curry|stir|casserole|pasta|pizza|\bpie\b|smoothie|shake|bar\b|chip|cake|bread|muffin|cookie|butter|honey|sweetened|flavou?r|vanilla|candied|dried|juice|raw\b/i;
 const PLAIN_FOODS = [
   { re: /chicken breast/i, skin: { kcal: 197, protein: 29.8, carbs: 0, fat: 7.8, fiber: 0 }, kcal: 165, protein: 31.0, carbs: 0, fat: 3.6, fiber: 0, label: 'chicken breast' },
   { re: /chicken thigh/i, skin: { kcal: 232, protein: 23.3, carbs: 0, fat: 14.7, fiber: 0 }, kcal: 209, protein: 26.0, carbs: 0, fat: 10.9, fiber: 0, label: 'chicken thigh' },
