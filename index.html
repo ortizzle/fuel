@@ -103,10 +103,28 @@
   .pi-toggle .chev { color: var(--ink-dim); font-size: 18px; transition: transform .2s; } .protein-card.open .pi-toggle .chev { transform: rotate(90deg); }
   .pi-body { display: none; margin-top: 6px; } .protein-card.open .pi-body { display: block; }
   .pi-head { font-weight: 800; font-size: 16px; } .pi-sub { font-size: 13px; color: var(--ink-mid); margin: 4px 0 8px; line-height: 1.45; }
-  .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-  .en-left { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 12px; } .en-lt { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-bottom: 2px; }
-  .en-item { align-items: flex-start; padding: 10px 12px; } .en-item .en-why { color: var(--ink-mid); margin-top: 2px; } .en-num { text-align: right; flex-shrink: 0; } .en-num .kcal { font-weight: 800; font-size: 16px; }
-  .pi-item .pn { font-weight: 700; font-size: 14px; } .pi-item .ps { font-size: 12px; color: var(--ink-low); } .pi-item .pp { font-weight: 800; color: var(--protein); white-space: nowrap; font-size: 14px; }
+  .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .en-goal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 2px 0 12px; }
+  .en-goal > div { padding: 7px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  .en-goal .gl { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; }
+  .en-goal .gv { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 1px; } .en-goal .gv small { font-size: 11px; font-weight: 600; color: var(--ink-dim); margin-left: 2px; }
+  .en-goal .k .gv { color: var(--ink); } .en-goal .p .gv { color: var(--protein); } .en-goal .fb .gv { color: var(--fiber); } .en-goal .f .gv { color: var(--fat); }
+  .en-head { font-weight: 800; font-size: 16px; margin: 2px 0 2px; } .en-note { font-size: 13px; color: var(--ink-mid); line-height: 1.4; margin-bottom: 10px; }
+  .en-list { display: grid; gap: 8px; }
+  .en-card { padding: 11px 12px 8px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+  .en-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .en-top .nm { font-weight: 800; font-size: 15px; line-height: 1.25; } .en-top .kc { font-weight: 800; font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; } .en-top .kc small { font-size: 11px; font-weight: 600; color: var(--ink-dim); margin-left: 2px; }
+  .en-card .mac { justify-content: flex-start; margin-top: 2px; }
+  .en-fit { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 8px 0 6px; }
+  .en-fit .fl { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--ink-mid); } .en-fit .fl b { font-variant-numeric: tabular-nums; }
+  .en-fit .bar { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin-top: 3px; } .en-fit .bar i { display: block; height: 100%; border-radius: 3px; }
+  .en-ing { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink); line-height: 1.35; }
+  .en-ing li { position: relative; padding-left: 10px; } .en-ing li::before { content: ''; position: absolute; left: 0; top: .55em; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+  .en-why { font-size: 12.5px; color: var(--ink-dim); line-height: 1.35; } .en-act .link-btn { min-height: 32px; padding: 0; font-size: 13px; } .en-warn { font-size: 12px; font-weight: 700; color: var(--warn); margin-top: 4px; }
+  .en-steps { margin: 6px 0 2px; padding-left: 20px; font-size: 13px; line-height: 1.45; color: var(--ink-mid); } .en-steps li { margin-bottom: 2px; }
+  .en-act { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; }
+  .en-act .add { min-height: 44px; padding: 0 16px; white-space: nowrap; flex-shrink: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 14px; }
+  .pi-item .pn { font-weight: 700; font-size: 14px; } .pi-item .ps { font-size: 12px; color: var(--ink-dim); } .pi-item .pp { font-weight: 800; color: var(--protein); white-space: nowrap; font-size: 14px; }
   .seg.wide { width: 100%; } .seg.wide button { flex: 1; padding: 0 8px; }
   .seg.tight button { padding: 0 5px; font-size: 13px; }
   .icon-btn { min-width: 44px; min-height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-mid); }
@@ -1856,53 +1874,70 @@ function eatNowPrompt(L) {
     '\nFoods they have logged lately (likely at home):\n' + (mine.join('\n') || 'none yet') +
     '\n\nGive 4 options that fit what is left, prioritizing protein and fiber and staying inside the fat left. If dinner is still ahead, size a snack so dinner still fits, and say so. ' +
     'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
-    'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","portion":"what goes in, with amounts","grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_recent":boolean}]}';
+    'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","ingredients":["each item with its amount, max 5, short"],"steps":["up to 3 very short steps; empty array if nothing to make"],"grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_recent":boolean}]}';
 }
 function parseEatNow(raw) {
   const obj = parseJSONLoose(raw);
   if (!obj || !Array.isArray(obj.items)) throw new Error('BAD_JSON');
   const items = obj.items.slice(0, 5).map(it => ({
-    name: String((it && it.name) || 'Idea').slice(0, 60), portion: String((it && it.portion) || '').slice(0, 140),
+    name: String((it && it.name) || 'Idea').slice(0, 60),
+    ingredients: (Array.isArray(it && it.ingredients) ? it.ingredients : String((it && it.portion) || '').split(/,\s*/)).map(x => String(x).trim().slice(0, 60)).filter(Boolean).slice(0, 6),
+    steps: (Array.isArray(it && it.steps) ? it.steps : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean).slice(0, 4),
     grams: it && Number(it.grams) > 0 ? Number(it.grams) : null, why: String((it && it.why) || '').slice(0, 100), mine: !!(it && it.from_recent),
     per: cleanPer({ kcal: it && it.kcal, protein: it && it.protein_g, carbs: it && it.carbs_g, fat: it && it.fat_g, fiber: it && it.fiber_g })
   })).filter(it => it.per.kcal > 0);
   if (!items.length) throw new Error('BAD_JSON');
   return { headline: String(obj.headline || '').slice(0, 80), note: String(obj.note || '').slice(0, 200), items };
 }
-function eatNowList(body, r) {
-  if (r.headline) body.appendChild(el('div', { class: 'pi-head', style: 'margin:4px 0 2px', text: r.headline }));
-  if (r.note) body.appendChild(el('div', { class: 'pi-sub', text: r.note }));
-  const list = el('div', { class: 'pi-list' });
-  for (const it of r.items) list.appendChild(el('button', { class: 'pi-item en-item', type: 'button', onclick: () => {
+function eatNowList(body, r, L) {
+  if (r.headline) body.appendChild(el('div', { class: 'en-head', text: r.headline }));
+  if (r.note) body.appendChild(el('div', { class: 'en-note', text: r.note }));
+  const list = el('div', { class: 'en-list' });
+  // How much of what's left each idea closes: protein and fiber are the gaps it is solving for.
+  const fit = (cls, label, v, left, color) => {
+    const pct = left > 0 ? Math.min(1, v / left) : 1;
+    return el('div', {}, el('div', { class: 'fl' }, el('span', { text: label + ' gap' }), el('b', { text: left > 0 ? Math.round(pct * 100) + '%' : '✓' })),
+      el('div', { class: 'bar' }, el('i', { style: 'width:' + Math.round(pct * 100) + '%;background:var(--' + color + ')' })));
+  };
+  for (const it of r.items) {
+    const steps = it.steps.length ? el('ol', { class: 'en-steps hidden' }, it.steps.map(t => el('li', { text: t }))) : null;
+    const stepBtn = steps ? el('button', { class: 'link-btn', type: 'button', 'aria-expanded': 'false' }, 'How to make ▾') : el('span');
+    if (steps) stepBtn.addEventListener('click', () => { const open = steps.classList.toggle('hidden') === false; stepBtn.setAttribute('aria-expanded', String(open)); stepBtn.textContent = open ? 'Hide steps ▴' : 'How to make ▾'; });
+    const warn = it.per.fat > Math.max(0, L.fat) + 1 ? 'About ' + Math.round(it.per.fat - Math.max(0, L.fat)) + ' g over the fat left'
+      : it.per.kcal > Math.max(0, L.kcal) + 10 ? (it.per.kcal <= L.room ? 'Uses some of the room you earned moving' : 'More than today\'s room') : '';
+    const add = el('button', { class: 'add', type: 'button', 'aria-label': 'Add ' + it.name, text: '+ Add', onclick: () => {
       const s = openSheet({ title: it.name, sub: 'Adjust the portion, then add it' }), holder = el('div'); s.body.appendChild(holder);
-      renderProductCard(holder, { name: it.name, brand: '', serving: { label: it.portion || '1 serving', grams: it.grams }, per: it.per, image: null }, { source: 'ai', onAdded: () => { closeSheet(); eatNowCache = null; } }); } },
-    el('div', { style: 'min-width:0' },
-      el('div', { class: 'pn', text: (it.mine ? '★ ' : '') + it.name }),
-      it.portion ? el('div', { class: 'ps', text: it.portion }) : null,
-      it.why ? el('div', { class: 'ps en-why', text: it.why }) : null),
-    el('div', { class: 'en-num' }, el('div', { class: 'kcal', text: fmtK(it.per.kcal) }), macroText(it.per, 1, 'short'))));
+      renderProductCard(holder, { name: it.name, brand: '', serving: { label: it.ingredients.join(', ').slice(0, 120) || '1 serving', grams: it.grams }, per: it.per, image: null }, { source: 'ai', onAdded: () => { closeSheet(); eatNowCache = null; } }); } });
+    list.appendChild(el('div', { class: 'en-card' },
+      el('div', { class: 'en-top' }, el('span', { class: 'nm', text: (it.mine ? '★ ' : '') + it.name }), el('span', { class: 'kc' }, fmtK(it.per.kcal), el('small', { text: 'kcal' }))),
+      macroText(it.per, 1, 'short'),
+      el('div', { class: 'en-fit' }, fit('p', 'Protein', it.per.protein, L.protein, 'protein'), fit('fb', 'Fiber', it.per.fiber, L.fiber, 'fiber')),
+      it.ingredients.length ? el('ul', { class: 'en-ing' }, it.ingredients.map(t => el('li', { text: t }))) : null,
+      warn ? el('div', { class: 'en-warn', text: '⚠ ' + warn }) : null,
+      steps,
+      // The reason and the steps link share a row with Add, so a card costs no extra line for its button.
+      el('div', { class: 'en-act' }, el('div', { style: 'min-width:0' }, it.why ? el('div', { class: 'en-why', text: it.why }) : null, steps ? stepBtn : null), add)));
+  }
   body.appendChild(list);
-  if (r.items.some(x => x.mine)) body.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: '★ = built from foods you\'ve logged lately. Numbers are Claude\'s estimates; adjust before adding.' }));
+  body.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: (r.items.some(x => x.mine) ? '★ = built from foods you\'ve logged lately. ' : '') + 'Numbers are Claude\'s estimates; adjust before adding.' }));
 }
 async function openEatNowSheet() {
   const L = eatNowLeft();
   const s = openSheet({ title: 'What to eat now', sub: 'Ideas that fit what\'s left today' });
-  const over = n => n < 0;
-  s.body.appendChild(el('div', { class: 'en-left' },
-    el('div', { class: 'en-lt', text: 'Left today' }),
-    el('div', { class: 'mac', style: 'justify-content:flex-start;flex-wrap:wrap;row-gap:4px' },
-      el('span', { text: (over(L.kcal) ? 'over by ' + fmtK(-L.kcal) : fmtK(L.kcal)) + ' kcal' }), el('span', { class: 'sep', text: '·' }),
-      el('span', { class: 'p' }, el('b', { text: 'P' }), ' ' + Math.max(0, L.protein)), el('span', { class: 'sep', text: '·' }),
-      el('span', { class: 'c' }, el('b', { text: 'C' }), ' ' + Math.max(0, L.carbs)), el('span', { class: 'sep', text: '·' }),
-      el('span', { class: 'f' }, el('b', { text: 'F' }), ' ' + Math.max(0, L.fat)), el('span', { class: 'sep', text: '·' }),
-      el('span', { class: 'fb' }, el('b', { text: 'Fb' }), ' ' + Math.max(0, L.fiber)))));
+  // What it's solving for: calories left before Deficit ends, the two gaps to close, the fat to stay under.
+  const cell = (cls, label, v, unit) => el('div', { class: cls }, el('div', { class: 'gl', text: label }), el('div', { class: 'gv' }, v, el('small', { text: unit })));
+  s.body.appendChild(el('div', { class: 'en-goal', 'aria-label': 'Left today' },
+    cell('k', L.kcal < 0 ? 'Over' : 'Room', fmtK(Math.abs(L.kcal)), 'kcal'),
+    cell('p', 'Protein', String(Math.max(0, L.protein)), 'g need'),
+    cell('fb', 'Fiber', String(Math.max(0, L.fiber)), 'g need'),
+    cell('f', 'Fat', String(Math.max(0, L.fat)), 'g max')));
   const out = el('div'); s.body.appendChild(out);
   const fp = dayFingerprint(AZ.today()) + '|' + AZ.hour();
-  if (eatNowCache && eatNowCache.fp === fp) { eatNowList(out, eatNowCache.r); return; }
+  if (eatNowCache && eatNowCache.fp === fp) { eatNowList(out, eatNowCache.r, L); return; }
   const st = el('div'); out.appendChild(st); statusLine(st, 'Asking Claude…', 'busy');
   try {
     const r = parseEatNow(await AI.json(eatNowPrompt(L), { tier: 'quick' }));
-    eatNowCache = { fp, r }; clear(out); eatNowList(out, r);
+    eatNowCache = { fp, r }; clear(out); eatNowList(out, r, L);
   } catch (e) {
     statusLine(st, aiErrorMessage(e), 'err');
     if (String(e && e.message) === 'NO_KEY') out.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'Open Settings', onclick: () => openSettings() }));
