@@ -109,6 +109,8 @@
   .home-chip.on { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
   .pill-btn { min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-mid); font-weight: 700; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
   .quick-item.home-row .qinfo { display: block; min-width: 0; } .home-row .qn { font-weight: 700; } .home-row .qs { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; } .home-row .qs .mac { margin: 0; } .home-row.out .qinfo { opacity: .5; }
+  .quick-item.shelf-row { align-items: flex-start; gap: 10px; cursor: pointer; } .quick-item.shelf-row input.sel { margin-top: 12px; }
+  .shelf-tag { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-top: 3px; } .shelf-tag.ok { color: var(--ok); } .shelf-tag.warn { color: var(--warn); }
   .en-goal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 2px 0 12px; }
   .en-goal > div { padding: 7px 8px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
   .en-goal .gl { font-size: 11px; font-weight: 700; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; }
@@ -2681,6 +2683,81 @@ function openScanSheet(opts) {
   startCam();
 }
 
+/* ---------- Photo a shelf (Chris, Jan 2027: "taking a photo of my fridge or pantry and running an inventory") ----------
+   Claude lists the foods it can see, with typical per-serving numbers, and you tick what goes on the
+   At home list. Plain foods go through applyPlainRef like any estimate. Ticked by default except
+   low-confidence guesses and what's already on the list; nothing is logged. One photo per shelf. */
+function shelfPrompt() {
+  const have = pantryItems().filter(r => !r.out).map(r => r.name).slice(0, 60);
+  return 'This photo shows a fridge, freezer, pantry shelf or groceries in someone\'s kitchen. List the distinct foods and drinks you can actually see (skip condiments under 20 kcal per serving, cleaning products and anything you cannot identify). ' +
+    'Use the brand and product name when the label is readable; otherwise a plain generic name such as "eggs" or "baby carrots". For each, give one typical serving with its gram weight and nutrition for that serving from USDA or the usual label values. ' +
+    (have.length ? 'Already on their list (still include them if seen, so they can be matched): ' + have.join(', ') + '. ' : '') +
+    'Respond with ONLY valid JSON, no markdown fences: {"items":[{"name":"string","brand":"string or empty","portion":"one serving, e.g. 1 cup (227 g)","grams":number or null,"from_label":false,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"confidence":"low" or "medium" or "high"}],"notes":"one short sentence, e.g. what was hard to see"}';
+}
+function parseShelf(raw) {
+  const obj = parseJSONLoose(raw), brands = new Map();
+  if (obj && Array.isArray(obj.items)) obj.items.forEach(it => { if (it && it.name) brands.set(String(it.name).slice(0, 80), String(it.brand || '').slice(0, 60)); });
+  const res = parseEstimate(obj);
+  res.items = res.items.map(it => Object.assign(it, { brand: brands.get(it.name) || '' }));
+  return res;
+}
+function openShelfPhotoSheet() {
+  const s = openSheet({ title: 'Photo a shelf', sub: 'Claude lists what it sees; you tick what goes on your At home list' });
+  const status = el('div', { class: 'status hidden' }), preview = el('img', { class: 'preview-img hidden', alt: 'Shelf photo' }), result = el('div'), gate = el('div');
+  const takeIn = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden', 'aria-label': 'Take a photo of a shelf' });
+  const pickIn = el('input', { type: 'file', accept: 'image/*', class: 'hidden', 'aria-label': 'Choose a photo of a shelf' });
+  const takeBtn = el('button', { class: 'btn primary', type: 'button', text: 'Take photo', onclick: () => takeIn.click() });
+  const pickBtn = el('button', { class: 'btn', type: 'button', text: 'Choose from library', onclick: () => pickIn.click() });
+  const btnRow = el('div', { class: 'btn-row', style: 'margin-top:0' }, takeBtn, pickBtn);
+  s.body.append(gate, btnRow, el('div', { class: 'note', style: 'margin-top:8px', text: 'One shelf or drawer at a time reads best; open the door wide and turn labels to the front.' }), preview, status, result, takeIn, pickIn);
+  (async () => { await AI.ready; clear(gate);
+    if (!AI.mode()) { gate.append(el('div', { class: 'status err' }, el('span', { text: 'This uses Claude. Add your API key in Settings to enable it.' })), el('button', { class: 'btn', type: 'button', text: 'Open Settings', style: 'margin-bottom:12px', onclick: () => openSettings() })); takeBtn.disabled = pickBtn.disabled = true; }
+    else if (!AI.canImages()) { gate.append(el('div', { class: 'status err' }, el('span', { text: 'This preview can ask Claude, but not with images. It works in the deployed app with an API key.' }))); takeBtn.disabled = pickBtn.disabled = true; } })();
+  const handle = async (file) => {
+    if (!file) return;
+    clear(result); preview.src = URL.createObjectURL(file); preview.classList.remove('hidden');
+    statusLine(status, 'Preparing photo…', 'busy');
+    try {
+      const blob = await shrinkImage(file, 1600, 0.85);
+      statusLine(status, 'Asking Claude what\'s on the shelf… usually 10–30 seconds', 'busy');
+      const res = parseShelf(await AI.json(shelfPrompt(), { imageBlob: blob, tier: 'default' }));
+      status.classList.add('hidden');
+      renderShelfResults(result, res);
+    } catch (e) { statusLine(status, aiErrorMessage(e), 'err'); }
+  };
+  takeIn.addEventListener('change', () => { handle(takeIn.files && takeIn.files[0]); takeIn.value = ''; });
+  pickIn.addEventListener('change', () => { handle(pickIn.files && pickIn.files[0]); pickIn.value = ''; });
+  return { handle };
+}
+function renderShelfResults(result, res) {
+  clear(result);
+  if (!res.items.length) { result.appendChild(el('div', { class: 'status err' }, el('span', { text: 'Claude couldn\'t make out any foods. Try one shelf, closer, with more light.' }))); return; }
+  const onList = it => { const r = pantryOf(it) || pantryItems().find(x => x.name.toLowerCase() === it.name.toLowerCase()); return r && !r.out ? r : null; };
+  const pick = new Set(res.items.map((it, i) => (it.confidence !== 'low' && !onList(it)) ? i : -1).filter(i => i >= 0));
+  const addBtn = el('button', { class: 'btn primary', type: 'button' });
+  const refresh = () => { addBtn.textContent = pick.size ? 'Add ' + pick.size + ' to At home' : 'Nothing ticked'; addBtn.disabled = !pick.size; };
+  result.appendChild(el('div', { class: 'note', style: 'margin:10px 0 6px', text: 'Found ' + res.items.length + ' · tick what you have' + (res.notes ? ' · ' + res.notes : '') }));
+  const list = el('div', { class: 'quick-list' });
+  res.items.forEach((it, i) => {
+    const already = onList(it);
+    const cb = el('input', { type: 'checkbox', class: 'sel', 'aria-label': 'Add ' + it.name, checked: pick.has(i) ? true : null });
+    cb.addEventListener('change', () => { if (cb.checked) pick.add(i); else pick.delete(i); refresh(); });
+    list.appendChild(el('label', { class: 'quick-item home-row shelf-row' }, cb,
+      el('div', { class: 'qinfo' },
+        el('div', { class: 'qn', text: it.name }),
+        el('div', { class: 'qs' }, el('span', { text: (it.brand ? it.brand + ' · ' : '') + it.portion + ' · ' + fmtK(it.per.kcal) + ' kcal' }), macroText(it.per, 1, 'short')),
+        already ? el('div', { class: 'shelf-tag', text: 'Already on your list' }) : it.ref ? el('div', { class: 'shelf-tag ok', text: '✓ USDA values for ' + it.ref }) : it.confidence === 'low' ? el('div', { class: 'shelf-tag warn', text: 'Not sure what this is — check before ticking' }) : null)));
+  });
+  addBtn.addEventListener('click', () => {
+    let n = 0;
+    res.items.forEach((it, i) => { if (!pick.has(i)) return; setAtHome({ name: it.name, brand: it.brand, serving: { label: it.portion, grams: it.grams }, per: it.per, source: 'photo' }, true); n++; });
+    toast('Added ' + n + ' to At home');
+    clear(result); result.append(el('div', { class: 'status' }, el('span', { text: '🏠 Added ' + n + '. Photo the next shelf, or go back to the list.' })),
+      el('button', { class: 'btn', type: 'button', text: 'See the At home list', onclick: () => openAddSheet({ tab: 'home' }) }));
+  });
+  refresh();
+  result.append(list, el('div', { style: 'height:10px' }), addBtn);
+}
 function openPhotoSheet({ barcode } = {}) {
   const s = openSheet({ title: 'Photo', sub: barcode ? 'Photograph the Nutrition Facts label for ' + barcode : 'Snap the plate, or a Nutrition Facts label' });
   const status = el('div', { class: 'status hidden' });
@@ -2790,7 +2867,9 @@ function openAddSheet({ tab, prefill } = {}) {
 function renderHomeTab(pane) {
   const picked = el('div'), body = el('div');
   const search = el('input', { type: 'search', placeholder: 'Search what\'s at home…', 'aria-label': 'Search what is at home', autocomplete: 'off' });
-  const scanBtn = el('button', { class: 'btn', type: 'button', text: 'Scan groceries in', onclick: () => openScanSheet({ pantry: true }) });
+  const scanBtn = el('div', { class: 'btn-row', style: 'margin-top:0' },
+    el('button', { class: 'btn', type: 'button', text: 'Scan groceries', onclick: () => openScanSheet({ pantry: true }) }),
+    el('button', { class: 'btn', type: 'button', text: 'Photo a shelf', onclick: () => openShelfPhotoSheet() }));
   const draw = () => {
     clear(body);
     const q = search.value.trim().toLowerCase();
@@ -3704,7 +3783,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
