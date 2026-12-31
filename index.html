@@ -104,6 +104,8 @@
   .pi-body { display: none; margin-top: 6px; } .protein-card.open .pi-body { display: block; }
   .pi-head { font-weight: 800; font-size: 16px; } .pi-sub { font-size: 13px; color: var(--ink-mid); margin: 4px 0 8px; line-height: 1.45; }
   .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .en-left { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 12px; } .en-lt { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-bottom: 2px; }
+  .en-item { align-items: flex-start; padding: 10px 12px; } .en-item .en-why { color: var(--ink-mid); margin-top: 2px; } .en-num { text-align: right; flex-shrink: 0; } .en-num .kcal { font-weight: 800; font-size: 16px; }
   .pi-item .pn { font-weight: 700; font-size: 14px; } .pi-item .ps { font-size: 12px; color: var(--ink-low); } .pi-item .pp { font-weight: 800; color: var(--protein); white-space: nowrap; font-size: 14px; }
   .seg.wide { width: 100%; } .seg.wide button { flex: 1; padding: 0 8px; }
   .seg.tight button { padding: 0 5px; font-size: 13px; }
@@ -1076,7 +1078,7 @@ function renderDayAI() {
   const box = $('day-ai'); clear(box);
   const date = state.date, id = daySummaryId(date), saved = getSummary(id);
   // No food left on the day, no commentary about it either.
-  if (!entriesFor(date).length) { if (saved) dropSummary(id); return; }
+  if (!entriesFor(date).length) { if (saved) dropSummary(id); if (date === AZ.today()) box.appendChild(eatNowBtn()); return; }
   const out = el('div');
   if (saved) {
     const stale = saved.fingerprint !== dayFingerprint(date);
@@ -1086,10 +1088,14 @@ function renderDayAI() {
       stale: stale ? 'The day has changed since this — summarize again for the current numbers.' : '',
       stamp: summaryStamp(saved) }));
   }
+  if (date === AZ.today()) box.appendChild(eatNowBtn());
   const label = saved ? 'Summarize again' : 'Summarize ' + (date === AZ.today() ? 'today' : 'this day') + ' with Claude';
   const btn = el('button', { class: 'link-btn', type: 'button' }, svgIcon(ICON.spark, 18), label);
   btn.addEventListener('click', () => summarizeDay(date, out, btn));
   box.append(out, btn);
+}
+function eatNowBtn() {
+  return el('button', { class: 'link-btn', type: 'button', onclick: openEatNowSheet }, svgIcon(ICON.spark, 18), 'What should I eat now?');
 }
 /* ---------- Protein ideas (Chris, Nov 30, 2026: "ideas for what I might do to increase protein") ----------
    Today only. Shows when you're 15 g+ short of the protein target, or after any workout today
@@ -1128,6 +1134,7 @@ function renderProteinIdeas() {
     el('div', {}, el('div', { class: 'pn', text: (x.mine ? '★ ' : '') + x.f.name }), el('div', { class: 'ps', text: (x.f.serving && x.f.serving.label ? x.f.serving.label + ' · ' : '') + fmtK(x.k) + ' kcal' })),
     el('div', { class: 'pp', text: 'P ' + fmtG(Math.round(x.p)) + ' g' }))));
   inner.appendChild(list);
+  inner.appendChild(el('button', { class: 'link-btn', type: 'button', style: 'margin-top:6px', onclick: openEatNowSheet }, svgIcon(ICON.spark, 18), 'Ask Claude for a meal that fits'));
   if (ideas.some(x => x.mine)) inner.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: '★ = something you eat often.' }));
   card.appendChild(inner);
   box.appendChild(card);
@@ -1823,6 +1830,83 @@ async function summarizeDay(date, out, btn) {
     statusLine(st, aiErrorMessage(e), 'err');
     if (String(e && e.message) === 'NO_KEY') out.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'Open Settings', onclick: () => openSettings() }));
   } finally { btn.disabled = false; }
+}
+/* ---------- What should I eat now? (Chris, Dec 30, 2026) ----------
+   Claude looks at what is left of today's targets, the time, any workout, what was eaten and the
+   foods logged lately (a stand-in for what is at home), and suggests a few things to eat now.
+   Each opens the usual add card, so nothing logs until Add. Kept in memory for the session,
+   keyed by dayFingerprint, so reopening the sheet does not ask again until the day changes. */
+let eatNowCache = null;
+function eatNowLeft() {
+  const T = state.settings.targets, t = dayTotals(entriesFor(AZ.today())), mv = dayMovement(AZ.today()), A = dayAllowance(T, mv);
+  const left = k => Math.round((Number(T[k]) || 0) - (t[k] || 0));
+  return { kcal: Math.round(A.target - t.kcal), room: Math.round(A.allow - t.kcal), protein: left('protein'), carbs: left('carbs'), fat: left('fat'), fiber: left('fiber'), mv, t, T };
+}
+function eatNowPrompt(L) {
+  const es = entriesFor(AZ.today());
+  const eaten = es.slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).map(e => { const x = entryTotals(e); return e.time + ' ' + e.name + (e.brand ? ' (' + e.brand + ')' : '') + ' · ' + Math.round(x.kcal) + ' kcal P' + Math.round(x.protein) + ' F' + Math.round(x.fat) + ' fiber ' + Math.round(x.fiber); });
+  const mine = recentFoods(40).slice(0, 30).map(f => { const m = f.servings || 1, p = f.per; return f.name + (f.brand ? ' (' + f.brand + ')' : '') + ' · ' + fmtServ(m) + ' × ' + ((f.serving && f.serving.label) || 'serving') + ' = ' + Math.round(p.kcal * m) + ' kcal P' + Math.round(p.protein * m) + ' C' + Math.round(p.carbs * m) + ' F' + Math.round(p.fat * m) + ' fiber ' + Math.round((p.fiber || 0) * m); });
+  const hm = AZ.timeHM(), mv = L.mv;
+  return 'Suggest what the user could eat right now, from a personal food log. It is ' + hm + ' Arizona time (' + mealLabel(guessMeal()).toLowerCase() + ' time). ' +
+    (profileContext() ? profileContext() + ' ' : '') +
+    'Left of today\'s targets: ' + L.kcal + ' kcal to stay at or under the plain calorie target' + (L.room !== L.kcal ? ' (' + L.room + ' including room earned by moving; use it only if needed)' : '') +
+    ', protein ' + L.protein + ' g, carbs ' + L.carbs + ' g, fat ' + L.fat + ' g, fiber ' + L.fiber + ' g. Negative means already over. ' +
+    (mv.n ? 'They moved ' + mv.minutes + ' min today: ' + mv.items.map(i => (i.title || KIND_LABEL[i.kind]) + (i.time ? ' at ' + i.time : '')).join(', ') + '. Favor recovery: protein with some carbs. ' : 'No workout today. ') +
+    '\nEaten so far today:\n' + (eaten.join('\n') || 'nothing yet') +
+    '\nFoods they have logged lately (likely at home):\n' + (mine.join('\n') || 'none yet') +
+    '\n\nGive 4 options that fit what is left, prioritizing protein and fiber and staying inside the fat left. If dinner is still ahead, size a snack so dinner still fits, and say so. ' +
+    'Prefer their own logged foods (set from_recent true) and simple combinations of them; at most 2 options may use foods they have not logged. Real, appetizing, quick to make. Numbers for the whole portion, realistic USDA or label values. ' +
+    'Respond with ONLY valid JSON, no markdown fences: {"headline":"max 10 words","note":"one short sentence on how to use what is left","items":[{"name":"short dish name","portion":"what goes in, with amounts","grams":number or null,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"why":"max 12 words","from_recent":boolean}]}';
+}
+function parseEatNow(raw) {
+  const obj = parseJSONLoose(raw);
+  if (!obj || !Array.isArray(obj.items)) throw new Error('BAD_JSON');
+  const items = obj.items.slice(0, 5).map(it => ({
+    name: String((it && it.name) || 'Idea').slice(0, 60), portion: String((it && it.portion) || '').slice(0, 140),
+    grams: it && Number(it.grams) > 0 ? Number(it.grams) : null, why: String((it && it.why) || '').slice(0, 100), mine: !!(it && it.from_recent),
+    per: cleanPer({ kcal: it && it.kcal, protein: it && it.protein_g, carbs: it && it.carbs_g, fat: it && it.fat_g, fiber: it && it.fiber_g })
+  })).filter(it => it.per.kcal > 0);
+  if (!items.length) throw new Error('BAD_JSON');
+  return { headline: String(obj.headline || '').slice(0, 80), note: String(obj.note || '').slice(0, 200), items };
+}
+function eatNowList(body, r) {
+  if (r.headline) body.appendChild(el('div', { class: 'pi-head', style: 'margin:4px 0 2px', text: r.headline }));
+  if (r.note) body.appendChild(el('div', { class: 'pi-sub', text: r.note }));
+  const list = el('div', { class: 'pi-list' });
+  for (const it of r.items) list.appendChild(el('button', { class: 'pi-item en-item', type: 'button', onclick: () => {
+      const s = openSheet({ title: it.name, sub: 'Adjust the portion, then add it' }), holder = el('div'); s.body.appendChild(holder);
+      renderProductCard(holder, { name: it.name, brand: '', serving: { label: it.portion || '1 serving', grams: it.grams }, per: it.per, image: null }, { source: 'ai', onAdded: () => { closeSheet(); eatNowCache = null; } }); } },
+    el('div', { style: 'min-width:0' },
+      el('div', { class: 'pn', text: (it.mine ? '★ ' : '') + it.name }),
+      it.portion ? el('div', { class: 'ps', text: it.portion }) : null,
+      it.why ? el('div', { class: 'ps en-why', text: it.why }) : null),
+    el('div', { class: 'en-num' }, el('div', { class: 'kcal', text: fmtK(it.per.kcal) }), macroText(it.per, 1, 'short'))));
+  body.appendChild(list);
+  if (r.items.some(x => x.mine)) body.appendChild(el('div', { class: 'pi-sub', style: 'margin:8px 0 0', text: '★ = built from foods you\'ve logged lately. Numbers are Claude\'s estimates; adjust before adding.' }));
+}
+async function openEatNowSheet() {
+  const L = eatNowLeft();
+  const s = openSheet({ title: 'What to eat now', sub: 'Ideas that fit what\'s left today' });
+  const over = n => n < 0;
+  s.body.appendChild(el('div', { class: 'en-left' },
+    el('div', { class: 'en-lt', text: 'Left today' }),
+    el('div', { class: 'mac', style: 'justify-content:flex-start;flex-wrap:wrap;row-gap:4px' },
+      el('span', { text: (over(L.kcal) ? 'over by ' + fmtK(-L.kcal) : fmtK(L.kcal)) + ' kcal' }), el('span', { class: 'sep', text: '·' }),
+      el('span', { class: 'p' }, el('b', { text: 'P' }), ' ' + Math.max(0, L.protein)), el('span', { class: 'sep', text: '·' }),
+      el('span', { class: 'c' }, el('b', { text: 'C' }), ' ' + Math.max(0, L.carbs)), el('span', { class: 'sep', text: '·' }),
+      el('span', { class: 'f' }, el('b', { text: 'F' }), ' ' + Math.max(0, L.fat)), el('span', { class: 'sep', text: '·' }),
+      el('span', { class: 'fb' }, el('b', { text: 'Fb' }), ' ' + Math.max(0, L.fiber)))));
+  const out = el('div'); s.body.appendChild(out);
+  const fp = dayFingerprint(AZ.today()) + '|' + AZ.hour();
+  if (eatNowCache && eatNowCache.fp === fp) { eatNowList(out, eatNowCache.r); return; }
+  const st = el('div'); out.appendChild(st); statusLine(st, 'Asking Claude…', 'busy');
+  try {
+    const r = parseEatNow(await AI.json(eatNowPrompt(L), { tier: 'quick' }));
+    eatNowCache = { fp, r }; clear(out); eatNowList(out, r);
+  } catch (e) {
+    statusLine(st, aiErrorMessage(e), 'err');
+    if (String(e && e.message) === 'NO_KEY') out.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'Open Settings', onclick: () => openSettings() }));
+  }
 }
 function listOf(v) { return Array.isArray(v) ? v.filter(x => x).map(x => String(x)).slice(0, 6) : []; }
 
@@ -3506,7 +3590,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
