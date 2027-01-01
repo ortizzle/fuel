@@ -126,6 +126,11 @@
   .summary .meal-tabs { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 12px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); }
   .meal-tabs button { flex: 1; min-height: 44px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink-mid); background: none; border: 0; padding: 0 2px; } .meal-tabs button.on { background: var(--btn-bg); color: var(--btn-ink); } .meal-tabs button:disabled { opacity: .35; }
   .mt-cap { font-size: 12.5px; color: var(--ink-dim); margin-bottom: 2px; } .mt-cap b { color: var(--ink); }
+  .ways { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 2px; }
+  .way-btn { min-height: 60px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; padding: 4px; } .way-btn svg { color: var(--accent); }
+  .grp-h { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-dim); } .grp-h .link-btn { text-transform: none; letter-spacing: 0; font-size: 13.5px; min-height: 32px; }
+  .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; } .sub-head b { font-size: 15px; }
+  .sub-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 14px; }
   .welcome { margin: 0 0 12px; } .wl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; } .wl-head b { font-size: 17px; font-weight: 800; }
   .wl-step { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); } .wl-step .pn { font-weight: 700; } .wl-step .ps, .welcome .ps { font-size: 12.5px; color: var(--ink-dim); }
   .wl-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); font-weight: 800; font-size: 13px; flex-shrink: 0; } .wl-step.done .wl-n { background: var(--accent); color: var(--accent-ink); } .wl-step.done .pn { color: var(--ink-dim); }
@@ -633,6 +638,7 @@ const ICON = { run: 'M22 12h-4l-3 9L9 3l-3 9H2', close: 'M6 6l12 12M18 6L6 18', 
   bike: 'M4 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0M14 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0M7 17l3.5-8h4L17 17M10.5 9L9 13.5h7.5M13 6h2.5',
   walk: 'M12 4.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M13.5 7.5L12 13l-3 7M12 13l4 3v5M13 8l-3.5 2.5-1 3.5M13.5 8.5l2.5 2.5h2.5',
   dumbbell: 'M3 10v4M6 8v8M18 8v8M21 10v4M6 12h12',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0', scan: 'M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M7 9v6M10 9v6M13 9v6M16 9v6', label: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   stretch: 'M3 12c2.5-5 5-5 7.5 0s5 5 7.5 0',
   upload: 'M12 16V4M6 10l6-6 6 6M4 20h16' };
 function fmtK(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
@@ -3164,23 +3170,69 @@ const QUICK_FOODS = [
   ['Dark chocolate', '1 oz (28 g)', 28, 170, 2, 13, 12, 3]
 ].map(([n, s, g, k, p, c, f, fb]) => ({ name: n, serving: { label: s, grams: g }, per: { kcal: k, protein: p, carbs: c, fat: f, fiber: fb }, brand: '', image: null, source: 'quick' }));
 
+// Add food (Chris, Jan 1, 2027: the single-search mockup, over six tabs). One box searches saved meals, recipes,
+// recent foods, At home and the built-in common foods; four buttons cover something new. The old panes stay as
+// sub-screens (At home list, Recipes, Select several, Describe, Type a label), each with a way back.
 function openAddSheet({ tab, prefill } = {}) {
-  // Land on Recent once there is something in it, otherwise the built-in list.
-  const start = tab || ((recentFoods(1).length || savedMeals().length) ? 'recent' : 'quick');
   const s = openSheet({ title: 'Add food', sub: 'What you eat often, or something new' });
   const pane = el('div');
-  const tabs = segControl([['recent', 'Recent'], ['home', 'Home'], ['recipes', 'Recipes'], ['quick', 'Quick'], ['describe', 'Describe'], ['custom', 'Custom']], start, (key) => show(key), 'seg5 seg6');
-  s.body.append(tabs, el('div', { style: 'height:12px' }), pane);
+  s.body.append(pane);
+  const TITLES = { recent: 'Select several', home: 'At home', recipes: 'Recipes', quick: 'Common foods', describe: 'Describe it', custom: 'Type a label' };
   const show = (key) => {
     clear(pane);
-    if (key === 'recent') renderRecentTab(pane, show);
-    else if (key === 'home') renderHomeTab(pane);
-    else if (key === 'recipes') renderRecipesTab(pane);
-    else if (key === 'quick') renderQuickTab(pane);
-    else if (key === 'describe') renderDescribeTab(pane);
-    else renderCustomTab(pane, prefill);
+    if (!key || key === 'all') { renderSearchTab(pane, show); return; }
+    pane.append(el('div', { class: 'sub-head' }, el('button', { class: 'link-btn', type: 'button', text: '‹ All foods', onclick: () => show('all') }), el('b', { text: TITLES[key] || '' })));
+    const sub = el('div'); pane.append(sub);
+    if (key === 'recent') renderRecentTab(sub, show);
+    else if (key === 'home') renderHomeTab(sub);
+    else if (key === 'recipes') renderRecipesTab(sub);
+    else if (key === 'quick') renderQuickTab(sub);
+    else if (key === 'describe') renderDescribeTab(sub);
+    else renderCustomTab(sub, prefill);
   };
-  show(start);
+  show(tab || 'all');
+}
+function renderSearchTab(pane, show) {
+  const picked = el('div'), body = el('div');
+  const search = el('input', { type: 'search', placeholder: 'Search everything you eat…', 'aria-label': 'Search everything you eat', autocomplete: 'off' });
+  const way = (icon, label, go) => el('button', { class: 'way-btn', type: 'button', onclick: go }, svgIcon(icon, 20), el('span', { text: label }));
+  const ways = el('div', { class: 'ways' },
+    way(ICON.spark, 'Describe', () => show('describe')), way(ICON.camera, 'Photo', () => openPhotoSheet()),
+    way(ICON.scan, 'Scan', () => openScanSheet()), way(ICON.label, 'Type label', () => show('custom')));
+  const open = (f, opts) => { renderProductCard(picked, f, Object.assign({ source: f.source || 'quick', barcode: f.barcode, defaultServings: f.servings, onAdded: () => closeSheet() }, opts)); picked.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  const row = (name, sub, kcal, onclick, extra) => el('button', { class: 'quick-item', type: 'button', onclick },
+    el('div', { style: 'min-width:0;flex:1' }, el('div', { class: 'qn', text: name }), typeof sub === 'string' ? el('div', { class: 'qs', text: sub }) : sub, extra || null),
+    el('div', { class: 'qk', text: fmtK(kcal) + ' kcal' }));
+  const group = (title, rows, link) => rows.length ? [el('div', { class: 'grp-h' }, el('span', { text: title }), link ? el('button', { class: 'link-btn', type: 'button', text: link[0], onclick: link[1] }) : null), el('div', { class: 'quick-list' }, rows)] : [];
+  const draw = () => {
+    clear(body); clear(picked);
+    const q = search.value.trim().toLowerCase(), hit = (t) => !q || t.toLowerCase().includes(q), lim = q ? 8 : 5;
+    const cur = guessMeal(), rep = f => f.freq >= 2 ? f.freq : 0;
+    const meals = savedMeals().filter(m => hit(m.name)).slice(0, q ? 6 : 3);
+    const rcs = recipes().filter(r => hit(r.name)).slice(0, q ? 6 : 3);
+    const recent = recentFoods(40).filter(f => hit(f.name + ' ' + (f.brand || '')))
+      .sort((a, b) => ((a.topMeal === cur ? 0 : 1) - (b.topMeal === cur ? 0 : 1)) || (rep(b) - rep(a)));
+    const seen = new Set(recent.map(f => f.key));
+    const home = pantryItems().filter(r => !r.out && !seen.has(foodKey(r)) && hit(r.name + ' ' + (r.brand || ''))).sort((a, b) => a.name.localeCompare(b.name));
+    const quick = q ? QUICK_FOODS.filter(f => hit(f.name)) : [];
+    const mealKcal = m => (m.items || []).reduce((t, it) => t + (it.per ? it.per.kcal * (it.servings || 1) : 0), 0);
+    addKids(body,
+      ...group('Saved meals', meals.map(m => row(m.name, (m.items || []).length + ' items · adds them all', mealKcal(m), () => { const n = logSavedMeal(m); render(); toast('Added ' + m.name + ' · ' + n + (n === 1 ? ' item' : ' items')); closeSheet(); }))),
+      ...group('Recipes', rcs.map(rc => { const M = recipeMath(rc); return row(rc.name, '1 serving' + (M.servG ? ' (' + Math.round(M.servG) + ' g)' : '') + ' · P ' + Math.round(M.each.protein) + ' g' + (M.each.fiber >= 1 ? ' · Fb ' + Math.round(M.each.fiber) + ' g' : ''), M.each.kcal, () => openRecipeView(rc), Kitchen.on() && rc.by ? el('div', { style: 'margin-top:4px' }, byChip(rc.by, 'By')) : null); }), ['All recipes', () => show('recipes')]),
+      ...group('Recent', recent.slice(0, lim).map(f => row(f.name, (f.brand ? f.brand + ' · ' : '') + fmtServ(f.servings) + ' × ' + f.serving.label + (f.freq > 1 ? ' · ' + f.freq + '× this month' : '') + (pantryOf(f) ? ' · at home' : ''), f.per.kcal * f.servings, () => open(f))), recent.length ? ['Select several', () => show('recent')] : null),
+      ...group('At home', home.slice(0, lim).map(r => row(r.name, (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + (r.bought ? ' · ' + usageText(r) : ''), r.per.kcal * (r.servings || 1), () => open(r))), ['At home list', () => show('home')]),
+      ...group('Common foods', quick.slice(0, lim).map(f => row(f.name, f.serving.label, f.per.kcal, () => open(f, { source: 'quick', defaultServings: undefined })))));
+    if (q && !body.children.length) body.appendChild(el('div', { class: 'empty', style: 'padding:16px 12px' }, el('h3', { text: 'Nothing matches "' + search.value.trim() + '"' }), el('p', { text: 'Describe it, photograph it, scan it or type the label.' })));
+    if (q.length >= 2) body.appendChild(el('button', { class: 'btn ghost', type: 'button', style: 'margin-top:12px', text: 'Search the USDA database for "' + search.value.trim() + '"', onclick: () => { show('quick'); const i = pane.querySelector('input[type=search]'); if (i) { i.value = search.value.trim(); i.dispatchEvent(new Event('input')); } } }));
+    if (!q && !recent.length && !home.length && !rcs.length) body.appendChild(el('div', { class: 'empty', style: 'padding:16px 12px' }, el('h3', { text: 'Nothing logged yet' }), el('p', { text: 'Search common foods above, or use one of the four buttons. Anything you log shows up here next time.' })));
+    if (!q) body.appendChild(el('div', { class: 'sub-links' },
+      el('button', { class: 'link-btn', type: 'button', text: 'At home list', onclick: () => show('home') }),
+      el('button', { class: 'link-btn', type: 'button', text: 'Recipes', onclick: () => show('recipes') }),
+      entriesFor(state.date).length ? el('button', { class: 'link-btn', type: 'button', text: 'Save a meal', onclick: () => show('recent') }) : null));
+  };
+  search.addEventListener('input', draw);
+  pane.append(search, ways, picked, body);
+  draw();
 }
 
 function renderHomeTab(pane) {
