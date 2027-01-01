@@ -127,6 +127,10 @@
   .meal-tabs button { flex: 1; min-height: 44px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink-mid); background: none; border: 0; padding: 0 2px; } .meal-tabs button.on { background: var(--btn-bg); color: var(--btn-ink); } .meal-tabs button:disabled { opacity: .35; }
   .mt-cap { font-size: 12.5px; color: var(--ink-dim); margin-bottom: 2px; } .mt-cap b { color: var(--ink); }
   .plan-strip { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin-top: 10px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; } .plan-strip .chev { color: var(--ink-dim); font-size: 20px; }
+  .plan-day { margin: 6px 0 10px; } .plan-day:not(:first-child) { margin-top: 18px; } .pd-h { font-size: 19px; font-weight: 800; margin-bottom: 6px; } .plan-day .ps { font-size: 12.5px; color: var(--ink-dim); margin-top: 6px; }
+  .pd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } .pd-l { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-mid); } .pd-l b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .pd-bar { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin-top: 3px; } .pd-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; } .pd-cell.off .pd-bar i { background: var(--warn); }
+  .pc-slot { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
   .plan-card { margin-bottom: 12px; padding: 14px 16px; } .pc-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .pc-name { font-size: 17px; font-weight: 800; } .pc-k { text-align: right; flex-shrink: 0; } .pc-k b { display: block; font-size: 20px; font-weight: 800; line-height: 1.1; }
   .plan-card .ps { font-size: 12.5px; color: var(--ink-dim); } .pc-mac { margin-top: 6px; font-size: 13.5px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .pc-mac .mac { justify-content: flex-start; } .pc-why { margin-top: 6px; font-size: 13.5px; color: var(--ink-mid); }
   .en-ing.pc-ing { margin-top: 10px; grid-template-columns: 1fr; gap: 3px; } .pc-ing .ia { color: var(--ink-dim); } .pc-ing li.buy .in { color: var(--ink-mid); } .pc-ing li.buy::before, .lg.buy { background: none; border: 1.5px solid var(--ink-dim); width: 5px; height: 5px; box-sizing: border-box; }
@@ -3450,24 +3454,32 @@ function planPrompt(o) {
   const out = pantryItems().filter(r => r.out).map(r => r.name).slice(0, 20);
   const liked = recentFoods(40).slice(0, 25).map(f => f.name);
   const have = recipes().map(r => r.name).slice(0, 30);
-  return 'Plan ' + o.n + ' different home-cooked ' + o.kind + 's for a household. Each makes ' + o.servings + ' adult servings. ' +
+  const day = o.kind === 'day', R = k => Math.round(Number(T[k]) || { kcal: 2000, protein: 120, fiber: 28, fat: 70 }[k]);
+  return (day ? 'Plan ' + o.n + ' whole day' + (o.n === 1 ? '' : 's') + ' of home-cooked eating for a household: breakfast, lunch and dinner each day, every dish making ' + o.servings + ' adult servings. ' +
+      'For ONE serving of each, the three meals together should come to ' + Math.round(R('kcal') * 0.85) + '–' + R('kcal') + ' kcal (leave a little room for a snack), at least ' + R('protein') + ' g protein and ' + R('fiber') + ' g fiber, and no more than ' + R('fat') + ' g fat. Spread protein across all three meals. Breakfast and lunch can be quick or made ahead; leftovers from one dinner may become a later lunch. '
+    : 'Plan ' + o.n + ' different home-cooked ' + o.kind + 's for a household. Each makes ' + o.servings + ' adult servings. ') +
     (o.time !== 'any' ? 'Each must take ' + o.time + ' minutes or less, start to finish. ' : '') +
     (profileContext() ? profileContext() + ' ' : '') +
-    'One serving should land near ' + Math.round((Number(T.kcal) || 2000) * share) + ' kcal with at least ' + Math.round((Number(T.protein) || 120) * share) + ' g protein and ' + Math.round((Number(T.fiber) || 28) * share) + ' g fiber, fat no more than ' + Math.round((Number(T.fat) || 70) * share) + ' g: lead with protein and fiber. ' +
+    (day ? '' : 'One serving should land near ' + Math.round((Number(T.kcal) || 2000) * share) + ' kcal with at least ' + Math.round((Number(T.protein) || 120) * share) + ' g protein and ' + Math.round((Number(T.fiber) || 28) * share) + ' g fiber, fat no more than ' + Math.round((Number(T.fat) || 70) * share) + ' g: lead with protein and fiber. ') +
     (home.length ? 'Build from what is at home first, and use [USE SOON] items early in the plan:\n' + home.join('\n') + '\n' : '') +
     (out.length ? 'Ran out (only if bought again): ' + out.join(', ') + '. ' : '') +
     (liked.length ? 'Foods they log often, a guide to taste: ' + liked.join(', ') + '. ' : '') +
     (have.length ? 'Already saved recipes, do not repeat: ' + have.join(', ') + '. ' : '') +
     (o.notes ? 'Their request: ' + o.notes + '. ' : '') +
     'Vary the proteins and cuisines. For each ingredient give the amount AS USED in the whole recipe (raw or dry weight), its grams, calories and macros for that amount, and "have": true if it is on the at-home list. Skip water, salt, pepper and spices under 5 kcal. Steps: short, numbered in order, at most 7. ' +
-    'Respond with ONLY valid JSON, no markdown fences: {"meals":[{"name":"dish","time_min":number,"servings":number,"why":"one short line on why it fits","items":[{"name":"ingredient","portion":"amount as used","grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"group":"one of ' + RECIPE_GROUPS.join('|') + '","have":boolean}],"steps":["..."]}]}';
+    'Respond with ONLY valid JSON, no markdown fences: ' + (day ? '{"days":[{"meals":[{"slot":"breakfast|lunch|dinner",' : '{"meals":[{') + '"name":"dish","time_min":number,"servings":number,"why":"one short line on why it fits","items":[{"name":"ingredient","portion":"amount as used","grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"group":"one of ' + RECIPE_GROUPS.join('|') + '","have":boolean}],"steps":["..."]}]' + (day ? '}]}' : '}');
 }
 function parsePlan(raw) {
-  const o = typeof raw === 'string' ? parseJSONLoose(raw) : raw; if (!o || !Array.isArray(o.meals) || !o.meals.length) throw new Error('BAD_JSON');
-  return o.meals.slice(0, 7).map(m => { const r = parseRecipe(m);
+  const o = typeof raw === 'string' ? parseJSONLoose(raw) : raw;
+  // Whole-day plans come back as days[].meals[] with a slot; flatten them, keeping the day and slot on each meal.
+  const list = o && Array.isArray(o.days) ? o.days.slice(0, 7).flatMap((d, di) => (Array.isArray(d.meals) ? d.meals : []).slice(0, 4).map(m => Object.assign({}, m, { _day: di + 1 })))
+    : o && Array.isArray(o.meals) ? o.meals.slice(0, 7) : [];
+  if (!list.length) throw new Error('BAD_JSON');
+  return list.map(m => { const r = parseRecipe(m);
     r.items.forEach((it, i) => { it.have = !!(m.items[i] && m.items[i].have); });
     return { name: r.name || 'Meal', servings: r.servings || 4, timeMin: Number(m.time_min) > 0 ? Math.round(Number(m.time_min)) : null, why: String(m.why || '').slice(0, 160),
-      ingredients: r.items, steps: (Array.isArray(m.steps) ? m.steps : []).map(x => String(x).slice(0, 240)).slice(0, 10), recipeId: null }; });
+      ingredients: r.items, steps: (Array.isArray(m.steps) ? m.steps : []).map(x => String(x).slice(0, 240)).slice(0, 10), recipeId: null,
+      day: m._day || null, slot: ['breakfast', 'lunch', 'dinner', 'snack'].includes(m.slot) ? m.slot : null }; });
 }
 function savePlan(plan) {
   const now = Date.now(), id = plan.id || 'mpl_' + uid();
@@ -3480,19 +3492,21 @@ function openPlanSheet() {
   const status = el('div', { class: 'hidden' });
   const notes = el('input', { type: 'text', placeholder: 'e.g. kid-friendly, no pork, one slow-cooker night', 'aria-label': 'Anything else', autocomplete: 'off' });
   const go = el('button', { class: 'btn primary', type: 'button', text: 'Plan 5 dinners' });
-  const label = () => { go.textContent = 'Plan ' + o.n + ' ' + o.kind + (o.n === 1 ? '' : 's'); };
+  const what = () => o.kind === 'day' ? (o.n === 1 ? 'day' : 'days') : o.kind + (o.n === 1 ? '' : 's');
+  const label = () => { go.textContent = 'Plan ' + o.n + ' ' + what(); };
+  const howLbl = el('label', { text: 'How many' }), nStep = stepper({ value: o.n, min: 1, max: 7, onChange: v => { o.n = Math.round(v); label(); } });
   const nHome = pantryItems().filter(r => !r.out).length;
   addKids(s.body,
-    el('div', { class: 'field' }, el('label', { text: 'Which meal' }), segControl([['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']], o.kind, v => { o.kind = v; label(); })),
+    el('div', { class: 'field' }, el('label', { text: 'Which meal' }), segControl([['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['day', 'Whole day']], o.kind, v => { o.kind = v; if (v === 'day' && o.n > 3) nStep.setValue(o.n = 3); howLbl.textContent = v === 'day' ? 'How many days' : 'How many'; label(); }, 'tight')),
     el('div', { class: 'grid-2' },
-      el('div', { class: 'field' }, el('label', { text: 'How many' }), stepper({ value: o.n, min: 1, max: 7, onChange: v => { o.n = Math.round(v); label(); } })),
+      el('div', { class: 'field' }, howLbl, nStep),
       el('div', { class: 'field' }, el('label', { text: 'Servings each' }), stepper({ value: o.servings, min: 1, max: 12, onChange: v => { o.servings = Math.round(v); } }))),
     el('div', { class: 'field' }, el('label', { text: 'Time to make' }), segControl(PLAN_TIME, o.time, v => { o.time = v; })),
     el('div', { class: 'field' }, el('label', { text: 'Anything else (optional)' }), notes),
-    el('div', { class: 'note', text: (nHome ? 'Builds from the ' + nHome + ' foods on your At home list first. ' : 'Tip: an At home list makes the plan use what you have. ') + 'One Claude call, about 20–40 seconds.' }),
+    el('div', { class: 'note', text: (nHome ? 'Builds from the ' + nHome + ' foods on your At home list first. ' : 'Tip: an At home list makes the plan use what you have. ') + 'One Claude call, about 20–40 seconds (a minute or more for whole days).' }),
     status, go);
   go.addEventListener('click', async () => {
-    o.notes = notes.value.trim(); go.disabled = true; statusLine(status, 'Planning ' + o.n + ' ' + o.kind + 's… 20–40 seconds', 'busy');
+    o.notes = notes.value.trim(); go.disabled = true; statusLine(status, 'Planning ' + o.n + ' ' + what() + '… ' + (o.kind === 'day' ? Math.min(90, 25 + o.n * 20) : 40) + ' seconds or so', 'busy');
     try { const meals = parsePlan(await AI.json(planPrompt(o), { tier: 'default' }));
       const plan = savePlan({ kind: o.kind, servings: o.servings, time: o.time, notes: o.notes, meals }); openPlanView(plan); }
     catch (e) { statusLine(status, aiErrorMessage(e), 'err'); go.disabled = false; }
@@ -3504,18 +3518,30 @@ function planMissing(plan) {
   for (const m of plan.meals) for (const i of m.ingredients) if (!i.have && !pantryOf({ name: i.name, brand: '' })) { const k = i.name.toLowerCase(); if (!seen.has(k)) seen.set(k, { name: i.name, label: i.label, meals: [] }); seen.get(k).meals.push(m.name); }
   return Array.from(seen.values());
 }
+// A whole-day plan's header: one serving of each of that day's meals, against the day's targets.
+function planDayHead(plan, day, T) {
+  const t = cleanPer({}); for (const m of plan.meals.filter(x => x.day === day)) { const e = recipeMath({ servings: m.servings, ingredients: m.ingredients }).each; for (const k of Object.keys(t)) t[k] += e[k] || 0; }
+  const cell = (k, lbl, unit) => { const tg = Number(T[k]) || 0, p = tg ? t[k] / tg : 0, over = k === 'kcal' || k === 'fat' ? p > 1.05 : false, short = k === 'protein' || k === 'fiber' ? p < 0.9 : false;
+    const bar = el('i'); bar.style.width = Math.min(100, p * 100).toFixed(0) + '%';
+    return el('div', { class: 'pd-cell' + (over || short ? ' off' : '') }, el('div', { class: 'pd-l' }, el('span', { text: lbl }), el('b', { text: (k === 'kcal' ? fmtK(t[k]) : Math.round(t[k])) + (tg ? ' / ' + (k === 'kcal' ? fmtK(tg) : tg) + unit : unit) })), el('div', { class: 'pd-bar' }, bar)); };
+  return el('div', { class: 'plan-day' }, el('div', { class: 'pd-h', text: 'Day ' + day }),
+    el('div', { class: 'pd-grid' }, cell('kcal', 'Calories', ''), cell('protein', 'Protein', ' g'), cell('fiber', 'Fiber', ' g'), cell('fat', 'Fat', ' g')),
+    el('div', { class: 'ps', text: 'One serving of each meal. Room left for a snack: ' + fmtK(Math.max(0, (Number(T.kcal) || 0) - t.kcal)) + ' kcal' }));
+}
 function openPlanView(plan) {
-  const s = openSheet({ title: plan.meals.length + ' ' + (plan.kind || 'meal') + 's', sub: 'Planned ' + AZ.pretty(plan.date) + ' · ' + (plan.servings || 4) + ' servings each' });
+  const nDays = plan.kind === 'day' ? Math.max(1, ...plan.meals.map(m => m.day || 1)) : 0;
+  const s = openSheet({ title: nDays ? nDays + (nDays === 1 ? ' day' : ' days') + ' of meals' : plan.meals.length + ' ' + (plan.kind || 'meal') + 's', sub: 'Planned ' + AZ.pretty(plan.date) + ' · ' + (plan.servings || 4) + ' servings each' });
   const T = state.settings.targets, picked = el('div');
   const draw = () => {
     clear(s.body);
     if (plan.by && Kitchen.fullName(plan.by)) s.body.appendChild(el('div', { style: 'margin-bottom:8px' }, byChip(plan.by, 'Planned by')));
     plan.meals.forEach((m, idx) => {
+      if (nDays && (idx === 0 || plan.meals[idx - 1].day !== m.day)) s.body.appendChild(planDayHead(plan, m.day, T));
       const rc = { name: m.name, servings: m.servings, ingredients: m.ingredients }, M = recipeMath(rc), saved = m.recipeId && state.data.records[m.recipeId] && !state.data.records[m.recipeId].deleted;
       const haveN = m.ingredients.filter(i => i.have || pantryOf({ name: i.name, brand: '' })).length;
-      const steps = el('details', { class: 'pc-steps' }, el('summary', { text: 'How to make · ' + m.steps.length + ' steps' }), el('ol', { class: 'en-steps' }, m.steps.map(t => el('li', { text: t }))));
+      const steps = el('details', { class: 'pc-steps' }, el('summary', { text: 'How to make · ' + m.steps.length + (m.steps.length === 1 ? ' step' : ' steps') }), el('ol', { class: 'en-steps' }, m.steps.map(t => el('li', { text: t }))));
       s.body.appendChild(el('div', { class: 'card plan-card' },
-        el('div', { class: 'pc-top' }, el('div', { style: 'min-width:0' }, el('div', { class: 'pc-name', text: m.name }),
+        el('div', { class: 'pc-top' }, el('div', { style: 'min-width:0' }, m.slot ? el('div', { class: 'pc-slot', text: mealLabel(m.slot) }) : null, el('div', { class: 'pc-name', text: m.name }),
           el('div', { class: 'ps' }, (m.timeMin ? '⏱ ' + m.timeMin + ' min · ' : '') + 'makes ' + m.servings + ' · ' + haveN + ' of ' + m.ingredients.length + ' at home')),
           el('div', { class: 'pc-k' }, el('b', { text: fmtK(M.each.kcal) }), el('span', { class: 'ps', text: 'kcal / serving' }))),
         el('div', { class: 'pc-mac' }, macroText(M.each, 1, 'short'), T.kcal ? el('span', { class: 'ps', text: Math.round(M.each.kcal / T.kcal * 100) + '% of your day' }) : null),
