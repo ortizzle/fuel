@@ -1285,7 +1285,7 @@ function renderSummary() {
   const macros = el('div', { class: 'macros' });
   // Prototype (Chris, Jan 1, 2027: "small tabs that show breakfast, lunch and dinner breakdowns"), behind `meal_tabs`:
   // the ring stays the whole day; the bars switch to one meal's share of the day's targets.
-  const mt = Store.get('meal_tabs', false) && entries.length ? mealTabs(entries) : null;
+  const mt = Store.get('meal_tabs', true) && entries.length ? mealTabs(entries) : null;
   const sel = mt && mt.pick !== 'day' ? dayTotals(entries.filter(e => (e.meal === 'snack' || e.meal === 'preworkout' || e.meal === 'postworkout' ? 'snack' : e.meal) === mt.pick)) : t;
   if (mt && mt.pick !== 'day') macros.appendChild(el('div', { class: 'mt-cap' }, el('b', { text: fmtK(sel.kcal) + ' kcal' }), ' · ' + (A.target ? Math.round(sel.kcal / A.target * 100) + '% of the day' : '')));
   for (const [key, label] of [['protein', 'Protein'], ['carbs', 'Carbs'], ['fat', 'Fat'], ['fiber', 'Fiber']]) macros.appendChild(macroRow(key, label, sel[key], Number(T[key]) || 0));
