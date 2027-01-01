@@ -105,6 +105,7 @@
   .pi-head { font-weight: 800; font-size: 16px; } .pi-sub { font-size: 13px; color: var(--ink-mid); margin: 4px 0 8px; line-height: 1.45; }
   .pi-list { display: grid; gap: 6px; } .pi-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .seg.seg5 button { padding: 0 10px; font-size: 13.5px; }
+  .seg.seg6 { overflow-x: auto; scrollbar-width: none; } .seg.seg6::-webkit-scrollbar { display: none; } .seg.seg6 button, .seg.wide.seg6 button { padding: 0 5px; font-size: 12.5px; flex: 1 1 auto; letter-spacing: -0.01em; }
   .home-chip { margin-top: 8px; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px dashed var(--line-strong); color: var(--ink-mid); font-weight: 700; font-size: 13px; }
   .home-chip.on { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
   .pill-btn { min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-mid); font-weight: 700; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
@@ -112,6 +113,16 @@
   .quick-item.shelf-row { align-items: flex-start; gap: 10px; cursor: pointer; } .quick-item.shelf-row input.sel { margin-top: 12px; }
   .shelf-tag { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-top: 3px; } .shelf-tag.ok { color: var(--ok); } .shelf-tag.warn { color: var(--warn); }
   .kshare { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); } .kshare-row { display: flex; gap: 12px; align-items: center; min-height: 44px; } .kshare-row input { width: 22px; height: 22px; min-height: 0; padding: 0; flex-shrink: 0; accent-color: var(--accent); } .kshare .pn { font-weight: 700; font-size: 14px; } .kshare .ps { font-size: 12px; color: var(--ink-dim); }
+  .by-chip { display: inline-block; color: #fff; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; line-height: 1.5; }
+  .rc-break { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+  .rc-serv { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .rc-k b { font-size: 28px; font-weight: 800; } .rc-break .ps, .rc-ing .ps, .rc-amt .ps { font-size: 12px; color: var(--ink-dim); }
+  .rc-bar { display: grid; grid-template-columns: minmax(0, 1.3fr) 1fr 38px; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; } .rc-bn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rc-track { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; } .rc-track span { display: block; height: 100%; background: var(--accent); border-radius: 4px; } .rc-pc { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+  .rc-types { display: flex; flex-wrap: wrap; gap: 6px; } .rc-type { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); }
+  .rc-ings { display: flex; flex-direction: column; } .rc-ing { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: center; } .rc-ing .pn { font-weight: 700; font-size: 14.5px; }
+  .rc-ing.warn { border-left: 3px solid var(--warn); padding-left: 8px; } .rc-gbox { display: flex; flex-direction: column; align-items: center; } .rc-ing input.rc-g { width: 72px; text-align: center; padding: 0 6px; }
+  .rc-ing select.rc-grp { margin-top: 4px; min-height: 36px; padding: 0 8px; font-size: 12.5px; width: auto; max-width: 100%; }
+  .rc-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; } .rc-amt { margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 8px; }
   .home-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .home-actions .btn { padding: 0 8px; }
   .ecost, .mcost { color: var(--ink); font-weight: 700; }
   .k-h { font-size: 12px; font-weight: 800; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; margin: 10px 0 4px; }
@@ -831,8 +842,13 @@ const Kitchen = {
   available() { return !!this.cfg(); },
   on() { return this.available() && !!Store.get('kitchen_share', false); },
   me() { const c = this.cfg(); return c ? String(c.playerId || (Howlers.cache() && Howlers.cache().playerId) || '') : ''; },
-  name(mid) { if (!mid) return ''; if (mid === this.me()) return 'you'; const c = Howlers.cache(), p = c && c.players && c.players.find(x => x.id === String(mid)); return p ? p.name : ''; },
-  shared(r) { return r && (r.type === 'pantry' || r.type === 'purchase'); },
+  name(mid) { if (!mid) return ''; if (mid === this.me()) return 'you'; const p = this.player(mid); return p ? p.name : ''; },
+  fullName(mid) { const p = this.player(mid); return p ? p.name : ''; },
+  shared(r) { return r && (r.type === 'pantry' || r.type === 'purchase' || r.type === 'recipe'); },
+  // The Pack's house colours (its HOUSES table, Jan 2027), so "Added by Kat" reads in Kat's colour.
+  HOUSES: { Red: '#9a1010', Orange: '#b4530f', Yellow: '#8a6d00', Green: '#1a4818', Blue: '#1a4a7a', Violet: '#7b3fb0', Pink: '#d44a8a', Gray: '#4b5058', Obsidian: '#1e3858', Copper: '#8b4513', Silver: '#4a5568', White: '#6b6f76' },
+  player(mid) { const c = Howlers.cache(); return (c && c.players && c.players.find(x => x.id === String(mid))) || null; },
+  color(mid) { const p = this.player(mid); return (p && this.HOUSES[p.house]) || '#6f7a8c'; },
   myUsage() {
     const me = this.me(), out = {}; if (!me) return out;
     for (const r of pantryItems()) {
@@ -875,6 +891,8 @@ const Kitchen = {
     if (!at) return 'Not synced yet'; const m = Math.round((Date.now() - at) / 60000); return 'Synced ' + (m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago');
   }
 };
+// "Added by Kat" in Kat's house colour: a solid chip with white text, readable on both themes.
+function byChip(mid, verb) { const n = Kitchen.fullName(mid); return n ? el('span', { class: 'by-chip', style: 'background:' + Kitchen.color(mid), text: (verb || 'Added by') + ' ' + n }) : null; }
 function kitchenShareBar(onChange) {
   if (!Kitchen.available()) return null;
   const box = el('div', { class: 'kshare' }), st = el('div', { class: 'ps' });
@@ -2576,7 +2594,7 @@ const Howlers = {
   },
   buildPack(cfg, all) {
     const recs = Object.values(all).filter(r => r && !r.deleted);
-    const players = recs.filter(r => r.type === 'member').sort((a, b) => (a.order || 9) - (b.order || 9)).map(m => ({ id: String(m.mid), name: String(m.name || m.mid) }));
+    const players = recs.filter(r => r.type === 'member').sort((a, b) => (a.order || 9) - (b.order || 9)).map(m => ({ id: String(m.mid), name: String(m.name || m.mid), house: m.house || '' }));
     const me = cfg.playerId || (players[0] ? players[0].id : '');
     const byDate = {}; let count = 0;
     recs.filter(r => r.type === 'workout' && r.member === me && r.date && Number(r.min) > 0 && r.act !== 'meditate').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach(w => {
@@ -3095,12 +3113,13 @@ function openAddSheet({ tab, prefill } = {}) {
   const start = tab || ((recentFoods(1).length || savedMeals().length) ? 'recent' : 'quick');
   const s = openSheet({ title: 'Add food', sub: 'What you eat often, or something new' });
   const pane = el('div');
-  const tabs = segControl([['recent', 'Recent'], ['home', 'Home'], ['quick', 'Quick'], ['describe', 'Describe'], ['custom', 'Custom']], start, (key) => show(key), 'seg5');
+  const tabs = segControl([['recent', 'Recent'], ['home', 'Home'], ['recipes', 'Recipes'], ['quick', 'Quick'], ['describe', 'Describe'], ['custom', 'Custom']], start, (key) => show(key), 'seg5 seg6');
   s.body.append(tabs, el('div', { style: 'height:12px' }), pane);
   const show = (key) => {
     clear(pane);
     if (key === 'recent') renderRecentTab(pane, show);
     else if (key === 'home') renderHomeTab(pane);
+    else if (key === 'recipes') renderRecipesTab(pane);
     else if (key === 'quick') renderQuickTab(pane);
     else if (key === 'describe') renderDescribeTab(pane);
     else renderCustomTab(pane, prefill);
@@ -3133,8 +3152,8 @@ function renderHomeTab(pane) {
           renderProductCard(picked, r, { source: r.source || 'quick', barcode: r.barcode, defaultServings: r.servings, onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest' }); } },
           el('div', { class: 'qn', text: r.name }),
           el('div', { class: 'qs' }, el('span', { text: (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + ' · ' + fmtK(n) + ' kcal' + (r.costPer ? ' · ' + fmtMoney(r.costPer) : '') }), macroText(r.per, r.servings || 1, 'short')),
-          r.bought && !r.out ? el('div', { class: 'shelf-tag', text: usageText(r) }) : null,
-          Kitchen.on() && r.by && r.by !== Kitchen.me() && Kitchen.name(r.by) ? el('div', { class: 'shelf-tag', text: 'Added by ' + Kitchen.name(r.by) }) : null),
+          r.bought && !r.out ? usageEl(r) : null,
+          Kitchen.on() && r.by ? el('div', { style: 'margin-top:4px' }, byChip(r.by)) : null),
         el('button', { class: 'pill-btn', type: 'button', 'aria-label': (r.out ? 'Restock ' : 'Ran out of ') + r.name, text: r.out ? 'Restock' : 'Ran out', onclick: () => { setPantryOut(r.id, !r.out); draw(); } }),
         r.out ? el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => { setAtHome(r, false); draw(); toast('Removed'); } }, svgIcon(ICON.close, 18)) : null);
     };
@@ -3149,6 +3168,174 @@ function usageText(r) {
   const us = usageBy(r), left = fmtServ(Math.max(0, r.bought - us.reduce((a, u) => a + u.n, 0))) + ' of ' + fmtServ(r.bought) + ' servings left';
   const named = us.filter(u => Kitchen.name(u.member) || u.mine);
   return named.length > 1 || (named.length === 1 && !named[0].mine) ? left + ' · ' + named.map(u => (u.mine ? 'you' : Kitchen.name(u.member)) + ' ' + fmtServ(u.n)).join(', ') : left;
+}
+function usageEl(r) {
+  const us = usageBy(r), named = us.filter(u => u.mine || Kitchen.name(u.member));
+  const left = fmtServ(Math.max(0, r.bought - us.reduce((a, u) => a + u.n, 0))) + ' of ' + fmtServ(r.bought) + ' servings left';
+  if (!(named.length > 1 || (named.length === 1 && !named[0].mine))) return el('div', { class: 'shelf-tag', text: left });
+  return el('div', { class: 'shelf-tag' }, left + ' · ', ...named.flatMap((u, i) => [i ? ', ' : '', el('b', { style: u.mine ? '' : 'color:' + Kitchen.color(u.member), text: (u.mine ? 'you' : Kitchen.name(u.member)) + ' ' + fmtServ(u.n) })]));
+}
+/* ---------- Recipes (Chris, Jan 1, 2027: "Kat is more likely to add recipes, especially ones she builds… break down
+   not just the macros and calories, but the serving sizes and types of ingredients, so she can feel confident") ----------
+   A `recipe` record holds its ingredients (each with its own amount, grams and numbers for that amount), how many
+   servings it makes, and optionally the finished dish's weight. Logging a serving makes ONE ordinary entry with its
+   own copy of the per-serving numbers, so editing the recipe later never rewrites what was already eaten. Recipes
+   are shared through the household kitchen like the At home list. */
+const RECIPE_GROUPS = ['Protein', 'Vegetables', 'Fruit', 'Grains & starches', 'Beans & legumes', 'Dairy', 'Fats & oils', 'Sauces & extras'];
+function recipes() { return Object.values(state.data.records).filter(r => r && r.type === 'recipe' && !r.deleted).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); }
+function guessGroup(per, grams) {
+  const k = per.kcal || 0; if (!k) return 'Sauces & extras';
+  const p = (per.protein || 0) * 4 / k, f = (per.fat || 0) * 9 / k, c = (per.carbs || 0) * 4 / k, dens = grams ? k / grams * 100 : 0;
+  if (p >= 0.4) return 'Protein'; if (f >= 0.6) return 'Fats & oils'; if (grams && dens < 60) return 'Vegetables'; if (c >= 0.6) return 'Grains & starches'; return 'Sauces & extras';
+}
+function recipeMath(rc) {
+  const total = cleanPer({}), ings = rc.ingredients || [];
+  for (const i of ings) for (const k of Object.keys(total)) total[k] += Number(i.per[k]) || 0;
+  const n = Math.max(0.25, Number(rc.servings) || 1), each = scalePer(total, 1 / n);
+  const rawG = ings.reduce((a, i) => a + (Number(i.grams) || 0), 0), allWeighed = ings.length && ings.every(i => i.grams);
+  const servG = rc.cookedGrams ? rc.cookedGrams / n : (allWeighed ? rawG / n : null);
+  const groups = {}; for (const i of ings) groups[i.group || 'Sauces & extras'] = (groups[i.group || 'Sauces & extras'] || 0) + (i.per.kcal || 0);
+  return { total, each, n, servG, cooked: !!rc.cookedGrams, rawG, groups, top: ings.slice().sort((a, b) => (b.per.kcal || 0) - (a.per.kcal || 0)) };
+}
+function saveRecipe(rc) {
+  const now = Date.now(), id = rc.id || 'rcp_' + uid(), prev = state.data.records[id];
+  state.data.records[id] = Object.assign({}, rc, { id, type: 'recipe', by: (prev && prev.by) || rc.by || Kitchen.me() || null, createdAt: (prev && prev.createdAt) || now, updatedAt: now, deleted: false });
+  saveData(); return state.data.records[id];
+}
+function recipeProduct(rc) {
+  const M = recipeMath(rc);
+  return { name: rc.name, brand: '', per: M.each, serving: M.servG ? { label: '1 serving (' + Math.round(M.servG) + ' g' + (M.cooked ? '' : ' raw') + ')', grams: Math.round(M.servG) } : { label: '1 of ' + fmtServ(M.n) + ' servings' }, source: 'recipe', recipeId: rc.id };
+}
+function recipePrompt(text) {
+  return 'Break this home recipe into its ingredients for a nutrition tracker. For each ingredient give the amount AS USED in the whole recipe (raw or dry weight, e.g. "1 cup dry rice (185 g)", "2 lb raw chicken thighs (907 g)"), its grams, and calories and macros for THAT amount from USDA or the usual label. ' +
+    'Put each in one group: ' + RECIPE_GROUPS.join(', ') + '. If the recipe says how many servings it makes, give it; otherwise estimate a sensible number of adult servings. Skip water, salt, pepper and spices under 5 kcal. ' +
+    'Respond with ONLY valid JSON, no markdown fences: {"name":"short dish name","servings":number,"items":[{"name":"ingredient","portion":"amount as used","grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"group":"one group","confidence":"low" or "medium" or "high"}],"notes":"one short sentence on any guess you made"}\n\nRecipe:\n' + text;
+}
+function parseRecipe(raw) {
+  const o = typeof raw === 'string' ? parseJSONLoose(raw) : raw; if (!o || !Array.isArray(o.items)) throw new Error('BAD_JSON');
+  // Amounts in a recipe are raw or dry, so the cooked USDA reference values don't apply: keep Claude's numbers (from_label).
+  const est = parseEstimate({ items: o.items.map(i => Object.assign({}, i, { from_label: true })) });
+  const items = est.items.map((it, i) => ({ name: it.name, brand: '', label: it.portion, grams: it.grams || null, per: it.per,
+    group: RECIPE_GROUPS.includes(o.items[i] && o.items[i].group) ? o.items[i].group : guessGroup(it.per, it.grams), confidence: it.confidence || 'medium' }));
+  return { name: String(o.name || '').slice(0, 60), servings: Number(o.servings) > 0 ? Number(o.servings) : null, items, notes: String(o.notes || '').slice(0, 200) };
+}
+// The confidence panel: per serving, the serving's size, where the calories come from, and by type.
+function recipeBreakdown(rc, { compact } = {}) {
+  const M = recipeMath(rc), box = el('div', { class: 'rc-break' });
+  box.appendChild(el('div', { class: 'rc-serv' },
+    el('div', {}, el('div', { class: 'rc-k' }, el('b', { text: fmtK(M.each.kcal) }), ' kcal'), el('div', { class: 'ps', text: 'per serving · makes ' + fmtServ(M.n) })),
+    el('div', { style: 'text-align:right' }, macroText(M.each, 1, true), el('div', { class: 'ps', text: M.servG ? 'A serving is about ' + Math.round(M.servG) + ' g' + (M.cooked ? ' of the finished dish' : ' (raw weight)') : 'Weigh the ingredients for a serving size in grams' }))));
+  if (compact) return box;
+  const k = M.total.kcal || 1;
+  box.appendChild(el('div', { class: 'k-h', text: 'Where the calories come from' }));
+  M.top.slice(0, 5).forEach(i => box.appendChild(el('div', { class: 'rc-bar' }, el('span', { class: 'rc-bn', text: i.name }),
+    el('span', { class: 'rc-track' }, el('span', { style: 'width:' + Math.max(2, Math.round((i.per.kcal || 0) / k * 100)) + '%' })), el('span', { class: 'rc-pc', text: Math.round((i.per.kcal || 0) / k * 100) + '%' }))));
+  box.appendChild(el('div', { class: 'k-h', text: 'By type' }));
+  box.appendChild(el('div', { class: 'rc-types' }, Object.entries(M.groups).sort((a, b) => b[1] - a[1]).map(([g, v]) => el('span', { class: 'rc-type', text: g + ' ' + Math.round(v / k * 100) + '%' }))));
+  const guessed = (rc.ingredients || []).filter(i => !i.grams || i.confidence === 'low');
+  box.appendChild(el('div', { class: 'note', style: 'margin-top:8px', text: guessed.length ? '⚠ Check ' + guessed.map(i => i.name).join(', ') + ': ' + (guessed.some(i => !i.grams) ? 'no weight, so its numbers are a rough guess.' : 'Claude wasn\'t sure of the amount.') : '✓ Every ingredient has a weight.' + (M.cooked ? '' : ' Tip: weigh the finished dish and enter it below for the most accurate serving size.') }));
+  return box;
+}
+function openRecipeView(rc) {
+  const s = openSheet({ title: rc.name, sub: (rc.ingredients || []).length + ' ingredients' });
+  const picked = el('div');
+  const M = recipeMath(rc);
+  addKids(s.body, rc.by && Kitchen.fullName(rc.by) ? el('div', { style: 'margin-bottom:8px' }, byChip(rc.by, 'Recipe by')) : null,
+    recipeBreakdown(rc),
+    el('div', { class: 'btn-row' }, el('button', { class: 'btn primary', type: 'button', text: 'Log a serving', onclick: () => { renderProductCard(picked, recipeProduct(rc), { source: 'recipe', onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest' }); } }),
+      el('button', { class: 'btn', type: 'button', text: 'Edit', onclick: () => openRecipeBuilder(rc) })),
+    picked,
+    el('div', { class: 'k-h', text: 'Ingredients' }),
+    el('div', { class: 'rc-ings' }, (rc.ingredients || []).map(i => el('div', { class: 'rc-ing' }, el('div', {}, el('div', { class: 'pn', text: i.name }), el('div', { class: 'ps', text: i.label + (i.grams ? ' · ' + Math.round(i.grams) + ' g' : '') + ' · ' + (i.group || '') })),
+      el('div', { class: 'ps', style: 'text-align:right;white-space:nowrap', text: fmtK(i.per.kcal) + ' kcal' })))),
+    rc.notes ? el('div', { class: 'note', style: 'margin-top:10px', text: rc.notes }) : null,
+    el('div', { class: 'note', style: 'margin-top:6px', text: 'Whole recipe: ' + fmtK(M.total.kcal) + ' kcal · P ' + Math.round(M.total.protein) + ' · C ' + Math.round(M.total.carbs) + ' · F ' + Math.round(M.total.fat) + ' · Fb ' + Math.round(M.total.fiber || 0) }));
+}
+function openRecipeBuilder(existing) {
+  const rc = existing ? JSON.parse(JSON.stringify(existing)) : { name: '', servings: 4, cookedGrams: null, ingredients: [], notes: '' };
+  const s = openSheet({ title: existing ? 'Edit recipe' : 'New recipe', sub: 'Ingredients in, servings out' });
+  const name = el('input', { type: 'text', value: rc.name, placeholder: 'e.g. Kat\'s turkey chili', 'aria-label': 'Recipe name', autocomplete: 'off' });
+  name.addEventListener('input', () => { rc.name = name.value; });
+  const serv = stepper({ value: rc.servings || 4, min: 1, max: 40, onChange: v => { rc.servings = v; drawSum(); } });
+  const cooked = numInput({ placeholder: 'optional', value: rc.cookedGrams || '', 'aria-label': 'Weight of the finished dish in grams' });
+  cooked.addEventListener('change', () => { const v = Number(cooked.value); rc.cookedGrams = v > 0 ? v : null; drawSum(); });
+  const list = el('div', { class: 'rc-ings' }), sum = el('div'), status = el('div', { class: 'status hidden' }), pickBox = el('div');
+  // 1) Type or paste: Claude turns it into ingredients (one call).
+  const ta = el('textarea', { placeholder: 'Paste or type the ingredients, one per line, e.g.\n1 lb ground turkey 93%\n1 can black beans, drained\n1 onion\n1 tbsp olive oil', 'aria-label': 'Ingredients to break down', rows: 5 });
+  const parseBtn = el('button', { class: 'btn primary', type: 'button', text: 'Break it down with Claude' });
+  parseBtn.addEventListener('click', async () => {
+    const t = ta.value.trim(); if (!t) { ta.focus(); return; } parseBtn.disabled = true; statusLine(status, 'Breaking the recipe down… 5–15 seconds', 'busy');
+    try { const r = parseRecipe(await AI.json(recipePrompt(t), { tier: 'default' }));
+      rc.ingredients = rc.ingredients.concat(r.items); if (!rc.name && r.name) { rc.name = r.name; name.value = r.name; } if (!existing && r.servings) { rc.servings = r.servings; serv.setValue(r.servings); }
+      if (r.notes) rc.notes = r.notes; ta.value = ''; status.classList.add('hidden'); drawList(); drawSum(); }
+    catch (e) { statusLine(status, aiErrorMessage(e), 'err'); } finally { parseBtn.disabled = false; }
+  });
+  (async () => { await AI.ready; if (!AI.mode()) { parseBtn.disabled = true; statusLine(status, 'Breaking a recipe down needs the Claude API key (Settings). You can still add ingredients from your foods below.', 'err'); } })();
+  // 2) From your own foods (At home + Recent), with an amount.
+  const pickOpen = () => {
+    clear(pickBox); const q = el('input', { type: 'search', placeholder: 'Search your foods…', 'aria-label': 'Search your foods', autocomplete: 'off' }), res = el('div', { class: 'quick-list' }), amt = el('div');
+    const seen = new Set(), foods = [];
+    for (const f of pantryItems().concat(recentFoods(80))) { const k = foodKey(f); if (!seen.has(k) && f.per) { seen.add(k); foods.push(f); } }
+    const draw = () => { clear(res); const t = q.value.trim().toLowerCase();
+      foods.filter(f => !t || (f.name + ' ' + (f.brand || '')).toLowerCase().includes(t)).slice(0, 12).forEach(f => res.appendChild(el('button', { class: 'quick-item', type: 'button', style: 'width:100%;text-align:left', onclick: () => {
+        clear(amt); let n = 1; const lbl = (f.serving && f.serving.label) || 'serving';
+        amt.append(el('div', { class: 'rc-amt' }, el('div', { class: 'pn', text: f.name }), el('div', { class: 'ps', text: 'How many × ' + lbl + '?' }), stepper({ value: 1, min: 0.25, max: 60, onChange: v => { n = v; } }),
+          el('button', { class: 'btn primary', type: 'button', text: 'Add to recipe', onclick: () => {
+            const g = f.serving && f.serving.grams ? f.serving.grams * n : null;
+            rc.ingredients.push({ name: f.name, brand: f.brand || '', barcode: f.barcode || null, label: fmtServ(n) + ' × ' + lbl, grams: g, per: scalePer(f.per, n), group: guessGroup(f.per, f.serving && f.serving.grams), confidence: 'high' });
+            clear(pickBox); drawList(); drawSum(); } }))); } },
+        el('span', { class: 'qinfo' }, el('span', { class: 'qn', text: f.name }), el('span', { class: 'qs', text: (f.brand ? f.brand + ' · ' : '') + ((f.serving && f.serving.label) || '1 serving') + ' · ' + fmtK(f.per.kcal) + ' kcal' })))));
+      if (!res.children.length) res.appendChild(el('div', { class: 'note', style: 'padding:10px', text: 'Nothing matches. Type it in the box above instead.' })); };
+    q.addEventListener('input', draw); pickBox.append(q, el('div', { style: 'height:6px' }), res, amt); draw(); q.focus();
+  };
+  const drawList = () => {
+    clear(list);
+    if (!rc.ingredients.length) { list.appendChild(el('div', { class: 'note', style: 'padding:8px 0', text: 'No ingredients yet.' })); return; }
+    rc.ingredients.forEach((i, ix) => {
+      const g = numInput({ value: i.grams ? String(Math.round(i.grams)) : '', placeholder: 'g', 'aria-label': 'Grams of ' + i.name, class: 'rc-g' });
+      g.addEventListener('change', () => { const v = Number(g.value); if (v > 0) { if (i.grams) i.per = scalePer(i.per, v / i.grams); i.grams = v; i.confidence = 'high'; drawSum(); drawList(); } });
+      const grp = el('select', { 'aria-label': 'Type of ' + i.name, class: 'rc-grp' }, RECIPE_GROUPS.map(x => el('option', { value: x, text: x, selected: x === i.group ? true : null })));
+      grp.addEventListener('change', () => { i.group = grp.value; drawSum(); });
+      list.appendChild(el('div', { class: 'rc-ing edit' + (i.confidence === 'low' || !i.grams ? ' warn' : '') },
+        el('div', { style: 'min-width:0;flex:1' }, el('div', { class: 'pn', text: i.name }), el('div', { class: 'ps', text: i.label + ' · ' + fmtK(i.per.kcal) + ' kcal' }), macroText(i.per, 1, 'short'), grp),
+        el('div', { class: 'rc-gbox' }, g, el('span', { class: 'ps', text: 'grams' })),
+        el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + i.name, onclick: () => { rc.ingredients.splice(ix, 1); drawList(); drawSum(); } }, svgIcon(ICON.close, 18))));
+    });
+  };
+  const drawSum = () => { clear(sum); if (rc.ingredients.length) sum.appendChild(recipeBreakdown(rc)); };
+  let delArmed = false;
+  const saveBtn = el('button', { class: 'btn primary', type: 'button', text: existing ? 'Save changes' : 'Save recipe', onclick: () => {
+    if (!rc.name.trim()) { name.focus(); toast('Give the recipe a name'); return; } if (!rc.ingredients.length) { toast('Add at least one ingredient'); return; }
+    const saved = saveRecipe(rc); toast('Saved ' + saved.name); openRecipeView(saved); } });
+  const delBtn = existing ? el('button', { class: 'btn', type: 'button', text: 'Delete recipe', onclick: (e) => {
+    if (!delArmed) { delArmed = true; e.target.textContent = 'Tap again to delete'; return; }
+    state.data.records[existing.id] = Object.assign({}, state.data.records[existing.id], { deleted: true, updatedAt: Date.now() }); saveData(); closeSheet(); toast('Recipe deleted'); } }) : null;
+  addKids(s.body,
+    el('div', { class: 'field' }, el('label', { text: 'Name' }), name),
+    el('div', { class: 'rc-row2' }, el('div', { class: 'field' }, el('label', { text: 'Makes how many servings?' }), serv),
+      el('div', { class: 'field' }, el('label', { text: 'Finished dish weight (g)' }), cooked)),
+    el('div', { class: 'k-h', text: 'Add ingredients' }),
+    el('div', { class: 'field' }, ta), parseBtn, status,
+    el('button', { class: 'link-btn', type: 'button', text: '＋ Add one of your foods (At home, Recent)', onclick: pickOpen }), pickBox,
+    el('div', { class: 'k-h', text: 'Ingredients' }), list, sum,
+    el('div', { style: 'height:10px' }), el('div', { class: 'btn-row' }, saveBtn, delBtn));
+  drawList(); drawSum();
+}
+function renderRecipesTab(pane) {
+  const search = el('input', { type: 'search', placeholder: 'Search recipes…', 'aria-label': 'Search recipes', autocomplete: 'off' }), body = el('div');
+  const draw = () => {
+    clear(body); const q = search.value.trim().toLowerCase(), all = recipes().filter(r => !q || r.name.toLowerCase().includes(q));
+    if (!all.length) { body.appendChild(el('div', { class: 'empty', style: 'padding:20px 12px' }, el('h3', { text: q ? 'Nothing matches' : 'No recipes yet' }),
+      el('p', { text: q ? 'Try another word.' : 'Paste or type a recipe\'s ingredients and Claude works out every ingredient, the calories and macros per serving, and how big a serving is.' }))); return; }
+    body.appendChild(el('div', { class: 'quick-list' }, all.map(rc => { const M = recipeMath(rc);
+      return el('button', { class: 'quick-item home-row', type: 'button', style: 'width:100%;text-align:left', onclick: () => openRecipeView(rc) },
+        el('span', { class: 'qinfo' }, el('span', { class: 'qn', text: rc.name }),
+          el('span', { class: 'qs' }, el('span', { text: fmtK(M.each.kcal) + ' kcal a serving · makes ' + fmtServ(M.n) + (M.servG ? ' · ' + Math.round(M.servG) + ' g each' : '') }), macroText(M.each, 1, 'short')),
+          Kitchen.on() && rc.by ? el('span', { style: 'display:block;margin-top:4px' }, byChip(rc.by, 'By')) : null)); })));
+  };
+  search.addEventListener('input', draw);
+  pane.append(el('button', { class: 'btn primary', type: 'button', text: '＋ New recipe', onclick: () => openRecipeBuilder() }), el('div', { style: 'height:10px' }), search, el('div', { style: 'height:8px' }), body);
+  draw();
 }
 function renderRecentTab(pane, switchTab) {
   const picked = el('div');
@@ -4036,7 +4223,7 @@ function init() {
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, Kitchen, usageBy, usageText, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, recipes, recipeMath, parseRecipe, saveRecipe, openRecipeBuilder, openRecipeView, renderRecipesTab, recipePrompt, Kitchen, usageBy, usageText, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
