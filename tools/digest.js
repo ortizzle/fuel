@@ -41,7 +41,10 @@ let spent = 0, priced = 0, weekEntries = 0;
 for (const e of entries) if (e.date >= from && e.date <= to) { weekEntries++; const c = cost.get(foodKey(e)); if (c) { spent += c * (Number(e.servings) || 1); priced++; } }
 
 // Kitchen: same rules as kitchenState() in index.html.
-const used = r => { const k = r.key || foodKey(r); return entries.filter(e => e.date >= r.boughtOn && foodKey(e) === k).reduce((a, e) => a + (Number(e.servings) || 1), 0); };
+// This phone's own log plus what the household's other phones report through the shared kitchen (`kuse`, servings only).
+const kuse = recs.filter(r => r.type === 'kuse');
+const used = r => { const k = r.key || foodKey(r); return entries.filter(e => e.date >= r.boughtOn && foodKey(e) === k).reduce((a, e) => a + (Number(e.servings) || 1), 0) +
+  kuse.filter(u => u.key === k && u.since === r.boughtOn).reduce((a, u) => a + (Number(u.servings) || 0), 0); };
 const soon = [], gone = [], buy = [];
 for (const r of pantry) {
   if (r.out) { buy.push(r); continue; }

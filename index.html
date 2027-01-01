@@ -111,6 +111,7 @@
   .quick-item.home-row .qinfo { display: block; min-width: 0; } .home-row .qn { font-weight: 700; } .home-row .qs { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; } .home-row .qs .mac { margin: 0; } .home-row.out .qinfo { opacity: .5; }
   .quick-item.shelf-row { align-items: flex-start; gap: 10px; cursor: pointer; } .quick-item.shelf-row input.sel { margin-top: 12px; }
   .shelf-tag { font-size: 12px; font-weight: 700; color: var(--ink-dim); margin-top: 3px; } .shelf-tag.ok { color: var(--ok); } .shelf-tag.warn { color: var(--warn); }
+  .kshare { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); } .kshare-row { display: flex; gap: 12px; align-items: center; min-height: 44px; } .kshare-row input { width: 22px; height: 22px; min-height: 0; padding: 0; flex-shrink: 0; accent-color: var(--accent); } .kshare .pn { font-weight: 700; font-size: 14px; } .kshare .ps { font-size: 12px; color: var(--ink-dim); }
   .home-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .home-actions .btn { padding: 0 8px; }
   .ecost, .mcost { color: var(--ink); font-weight: 700; }
   .k-h { font-size: 12px; font-weight: 800; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .03em; margin: 10px 0 4px; }
@@ -733,6 +734,7 @@ let driveTimer = null;
 function saveData() {
   if (!Store.set('data', state.data)) { toast('Storage is full — could not save'); return; }
   clearTimeout(driveTimer); driveTimer = setTimeout(() => OrtizDrive.check(), 3000);
+  Kitchen.soon();
 }
 function saveSettings() { if (!Store.set('settings', state.settings)) toast('Storage is full — could not save'); }
 function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
@@ -812,10 +814,75 @@ function pantryOf(f) { const r = state.data.records[pantryId(f)]; return r && r.
 function setAtHome(f, on) {
   const id = pantryId(f), now = Date.now(), r = state.data.records[id];
   if (on) state.data.records[id] = Object.assign({ createdAt: now }, r && !r.deleted ? r : {}, {
-    id, type: 'pantry', key: foodKey(f), name: f.name, brand: f.brand || '', barcode: f.barcode || null, source: f.source || 'quick',
+    id, type: 'pantry', by: (r && !r.deleted && r.by) || Kitchen.me() || null, key: foodKey(f), name: f.name, brand: f.brand || '', barcode: f.barcode || null, source: f.source || 'quick',
     serving: f.serving || { label: '1 serving' }, per: cleanPer(f.per || {}), servings: f.servings || 1, out: false, deleted: false, updatedAt: now });
   else if (r) state.data.records[id] = Object.assign({}, r, { deleted: true, updatedAt: now });
   saveData();
+}
+/* ---------- Shared household kitchen (Chris, Jan 1, 2027: "build the shared household kitchen list"; Kat uses the Pack) ----------
+   The At home list, receipts and who-ate-how-much ride in the Howler Pack's own Gist as a second file,
+   `fuel-kitchen.json`, so every Pack member's phone that already syncs the Pack can share it with no setup.
+   The Pack reads and writes only `howler-pack.json`, so the extra file is left alone. Opt-in per phone
+   (`kitchen_share`). Shared: `pantry` and `purchase` records (newest updatedAt wins, tombstones kept) and one
+   `kuse` record per member per bought food: the servings that member logged since it was bought, never their log. */
+const Kitchen = {
+  FILE: 'fuel-kitchen.json', busy: false, timer: 0, lastAt: 0, lastErr: '',
+  cfg() { const c = Howlers.packConfig(); return c && c.gistId && c.token ? c : null; },
+  available() { return !!this.cfg(); },
+  on() { return this.available() && !!Store.get('kitchen_share', false); },
+  me() { const c = this.cfg(); return c ? String(c.playerId || (Howlers.cache() && Howlers.cache().playerId) || '') : ''; },
+  name(mid) { if (!mid) return ''; if (mid === this.me()) return 'you'; const c = Howlers.cache(), p = c && c.players && c.players.find(x => x.id === String(mid)); return p ? p.name : ''; },
+  shared(r) { return r && (r.type === 'pantry' || r.type === 'purchase'); },
+  myUsage() {
+    const me = this.me(), out = {}; if (!me) return out;
+    for (const r of pantryItems()) {
+      if (!r.boughtOn) continue; const k = r.key || foodKey(r); let n = 0;
+      for (const e of Object.values(state.data.records)) if (e && e.type === 'entry' && !e.deleted && (e.date || '') >= r.boughtOn && foodKey(e) === k) n += Number(e.servings) || 1;
+      const id = 'kuse_' + me + '_' + strHash(k + '|' + r.boughtOn);
+      out[id] = { id, type: 'kuse', member: me, key: k, since: r.boughtOn, servings: Math.round(n * 1000) / 1000 };
+    }
+    return out;
+  },
+  soon(ms) { if (!this.on()) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync().catch(() => {}), ms == null ? 4000 : ms); },
+  async sync() {
+    if (!this.on() || this.busy) return false; this.busy = true;
+    const cfg = this.cfg(), me = this.me(), H = { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json' };
+    try {
+      const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(cfg.gistId), { headers: H, cache: 'no-store' });
+      if (!res.ok) throw new Error('The Pack\'s Gist answered ' + res.status);
+      const g = await res.json(), f = g.files && g.files[this.FILE];
+      let remote = {}; try { remote = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content).records || {} : {}; } catch (e) { remote = {}; }
+      const R = state.data.records; let pulled = 0, pushed = 0; const out = Object.assign({}, remote);
+      for (const [id, r] of Object.entries(remote)) {   // theirs → this phone (never this phone's own usage back)
+        if (!r || !(this.shared(r) || (r.type === 'kuse' && r.member !== me))) continue;
+        if (!R[id] || (r.updatedAt || 0) > (R[id].updatedAt || 0)) { R[id] = r; pulled++; }
+      }
+      for (const r of Object.values(R)) if (this.shared(r) && (!out[r.id] || (r.updatedAt || 0) > (out[r.id].updatedAt || 0))) { out[r.id] = r; pushed++; }
+      for (const [id, u] of Object.entries(this.myUsage())) if (out[id] ? out[id].servings !== u.servings : u.servings > 0) { out[id] = Object.assign(u, { updatedAt: Date.now() }); pushed++; }
+      if (pushed) {
+        const w = await fetch('https://api.github.com/gists/' + encodeURIComponent(cfg.gistId), { method: 'PATCH', cache: 'no-store', headers: Object.assign({ 'Content-Type': 'application/json' }, H),
+          body: JSON.stringify({ files: { [this.FILE]: { content: JSON.stringify({ app: 'fuel-kitchen', v: 1, records: out }) } } }) });
+        if (!w.ok) throw new Error('Could not save to the Pack\'s Gist (' + w.status + ')');
+      }
+      if (pulled) { Store.set('data', state.data); render(); }
+      this.lastAt = Date.now(); this.lastErr = ''; Store.set('kitchen_sync_at', this.lastAt);
+      return true;
+    } catch (e) { this.lastErr = String((e && e.message) || e); throw e; }
+    finally { this.busy = false; }
+  },
+  status() {
+    const at = this.lastAt || Store.get('kitchen_sync_at', 0); if (this.lastErr) return 'Not synced: ' + this.lastErr;
+    if (!at) return 'Not synced yet'; const m = Math.round((Date.now() - at) / 60000); return 'Synced ' + (m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago');
+  }
+};
+function kitchenShareBar(onChange) {
+  if (!Kitchen.available()) return null;
+  const box = el('div', { class: 'kshare' }), st = el('div', { class: 'ps' });
+  const cb = el('input', { type: 'checkbox', checked: Kitchen.on() ? true : null, 'aria-label': 'Share the At home list with the household' });
+  const paint = () => { st.textContent = Kitchen.on() ? Kitchen.status() : 'Everyone in your Howler Pack sees the list, receipts and how many servings each of you logged from them. Not your log.'; };
+  cb.addEventListener('change', () => { Store.set('kitchen_share', cb.checked); paint(); if (cb.checked) { st.textContent = 'Syncing…'; Kitchen.sync().then(() => { paint(); onChange && onChange(); toast('Kitchen shared with the household'); }).catch(() => paint()); } });
+  box.append(el('label', { class: 'kshare-row' }, cb, el('div', { style: 'min-width:0' }, el('div', { class: 'pn', text: 'Share with the household' }), st)));
+  paint(); return box;
 }
 function setPantryOut(id, out) { const r = state.data.records[id]; if (!r) return; state.data.records[id] = Object.assign({}, r, { out: !!out, updatedAt: Date.now() }); saveData(); }
 /* ---------- Groceries (Chris, Jan 2027: receipts → what's at home, what meals cost, what to use or buy) ----------
@@ -845,7 +912,7 @@ function applyReceipt(r, picked) {
   const items = r.items.filter((it, i) => !picked || picked.has(i));
   const id = 'pur_' + r.date + '_' + strHash(r.store + '|' + r.date + '|' + (r.total || '') + '|' + r.items.map(i => i.name).join(','));
   const now = Date.now(), prev = state.data.records[id];
-  state.data.records[id] = { id, type: 'purchase', date: r.date, store: r.store, total: r.total,
+  state.data.records[id] = { id, type: 'purchase', by: Kitchen.me() || null, date: r.date, store: r.store, total: r.total,
     items: items.map(it => ({ key: foodKey(it), name: it.name, brand: it.brand, qty: it.qty, price: it.price, size: it.size, servingsPer: it.servingsPer, costPer: it.costPer, shelfDays: it.shelfDays, serving: { label: it.portion, grams: it.grams }, per: it.per })),
     createdAt: (prev && prev.createdAt) || now, updatedAt: now };
   for (const it of items) {
@@ -864,10 +931,15 @@ function costIndex() {
 }
 function entryCost(e, idx) { const c = (idx || costIndex()).get(foodKey(e)); return c ? c * (e.servings || 1) : null; }
 function fmtMoney(v) { return '$' + (Number(v) || 0).toFixed(2); }
-function servingsUsed(rec) {
-  if (!rec.boughtOn) return 0; const k = rec.key || foodKey(rec); let n = 0;
+function servingsUsed(rec) { return usageBy(rec).reduce((a, u) => a + u.n, 0); }
+// Who ate how much of a bought food: this phone's own log, plus what the rest of the household's phones report
+// through the shared kitchen (`kuse` records: servings only, never their log).
+function usageBy(rec) {
+  if (!rec.boughtOn) return []; const k = rec.key || foodKey(rec); let n = 0; const out = [];
   for (const e of Object.values(state.data.records)) if (e && e.type === 'entry' && !e.deleted && (e.date || '') >= rec.boughtOn && foodKey(e) === k) n += Number(e.servings) || 1;
-  return n;
+  if (n) out.push({ member: Kitchen.me() || '', mine: true, n });
+  for (const u of Object.values(state.data.records)) if (u && u.type === 'kuse' && !u.deleted && u.key === k && u.since === rec.boughtOn && u.member !== Kitchen.me() && u.servings > 0) out.push({ member: u.member, n: u.servings });
+  return out;
 }
 // Zero-token reminders: what to use soon, what's probably gone, and the shopping list.
 function kitchenState() {
@@ -1246,13 +1318,13 @@ function renderKitchen() {
   const pill = (t, fn) => el('button', { class: 'pill-btn', type: 'button', text: t, onclick: fn });
   if (K.soon.length) {
     body.appendChild(el('div', { class: 'k-h', text: 'Use soon' }));
-    K.soon.forEach(x => body.appendChild(row(x.r.name, 'Bought ' + x.age + (x.age === 1 ? ' day' : ' days') + ' ago · ' + (x.left != null ? fmtServ(x.left) + ' of ' + fmtServ(x.r.bought) + ' servings left · ' : '') + (x.by < AZ.today() ? 'was best by ' : 'best by ') + AZ.pretty(x.by),
+    K.soon.forEach(x => body.appendChild(row(x.r.name, 'Bought ' + x.age + (x.age === 1 ? ' day' : ' days') + ' ago · ' + (x.left != null ? usageText(x.r) + ' · ' : '') + (x.by < AZ.today() ? 'was best by ' : 'best by ') + AZ.pretty(x.by),
       pill('Ran out', () => { setPantryOut(x.r.id, true); redo(); }))));
     body.appendChild(el('button', { class: 'link-btn', type: 'button', onclick: openEatNowSheet }, svgIcon(ICON.spark, 18), 'Ideas that use these'));
   }
   if (K.gone.length) {
     body.appendChild(el('div', { class: 'k-h', text: 'Probably gone' }));
-    K.gone.forEach(x => body.appendChild(row(x.r.name, 'You\'ve logged ' + fmtServ(x.used) + ' of ' + fmtServ(x.r.bought) + ' servings since ' + AZ.pretty(x.r.boughtOn),
+    K.gone.forEach(x => body.appendChild(row(x.r.name, (usageBy(x.r).some(u => !u.mine) ? 'The household has logged ' : 'You\'ve logged ') + fmtServ(x.used) + ' of ' + fmtServ(x.r.bought) + ' servings since ' + AZ.pretty(x.r.boughtOn),
       pill('Ran out', () => { setPantryOut(x.r.id, true); redo(); }),
       pill('Still have it', () => { const r = state.data.records[x.r.id]; state.data.records[x.r.id] = Object.assign({}, r, { snoozeUntil: AZ.addDays(AZ.today(), 4), updatedAt: Date.now() }); saveData(); redo(); }))));
   }
@@ -3061,7 +3133,8 @@ function renderHomeTab(pane) {
           renderProductCard(picked, r, { source: r.source || 'quick', barcode: r.barcode, defaultServings: r.servings, onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest' }); } },
           el('div', { class: 'qn', text: r.name }),
           el('div', { class: 'qs' }, el('span', { text: (r.brand ? r.brand + ' · ' : '') + ((r.serving && r.serving.label) || '1 serving') + ' · ' + fmtK(n) + ' kcal' + (r.costPer ? ' · ' + fmtMoney(r.costPer) : '') }), macroText(r.per, r.servings || 1, 'short')),
-          r.bought && !r.out ? el('div', { class: 'shelf-tag', text: fmtServ(Math.max(0, r.bought - servingsUsed(r))) + ' of ' + fmtServ(r.bought) + ' servings left' }) : null),
+          r.bought && !r.out ? el('div', { class: 'shelf-tag', text: usageText(r) }) : null,
+          Kitchen.on() && r.by && r.by !== Kitchen.me() && Kitchen.name(r.by) ? el('div', { class: 'shelf-tag', text: 'Added by ' + Kitchen.name(r.by) }) : null),
         el('button', { class: 'pill-btn', type: 'button', 'aria-label': (r.out ? 'Restock ' : 'Ran out of ') + r.name, text: r.out ? 'Restock' : 'Ran out', onclick: () => { setPantryOut(r.id, !r.out); draw(); } }),
         r.out ? el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => { setAtHome(r, false); draw(); toast('Removed'); } }, svgIcon(ICON.close, 18)) : null);
     };
@@ -3069,8 +3142,13 @@ function renderHomeTab(pane) {
     if (gone.length) { body.appendChild(el('div', { class: 'note', style: 'margin:14px 0 6px', text: 'Ran out' })); body.appendChild(el('div', { class: 'quick-list' }, gone.map(row))); }
   };
   search.addEventListener('input', draw);
-  pane.append(scanBtn, el('div', { style: 'height:10px' }), search, picked, el('div', { style: 'height:8px' }), body);
+  pane.append(scanBtn, kitchenShareBar(draw) || el('div'), el('div', { style: 'height:10px' }), search, picked, el('div', { style: 'height:8px' }), body);
   draw();
+}
+function usageText(r) {
+  const us = usageBy(r), left = fmtServ(Math.max(0, r.bought - us.reduce((a, u) => a + u.n, 0))) + ' of ' + fmtServ(r.bought) + ' servings left';
+  const named = us.filter(u => Kitchen.name(u.member) || u.mine);
+  return named.length > 1 || (named.length === 1 && !named[0].mine) ? left + ' · ' + named.map(u => (u.mine ? 'you' : Kitchen.name(u.member)) + ' ' + fmtServ(u.n)).join(', ') : left;
 }
 function renderRecentTab(pane, switchTab) {
   const picked = el('div');
@@ -3950,15 +4028,15 @@ function init() {
   render();
   AI.init();
   adoptStored().catch(() => {});
-  syncPack(false).catch(() => {});
+  syncPack(false).catch(() => {}).finally(() => Kitchen.soon(1500));
   // Back to the front (say, after logging in the Pack): read its copy again, and the Gist if it's been 10 minutes
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPack(false).catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncPack(false).catch(() => {}); Kitchen.soon(1500); } });
   // The Howler Pack's "recovery snack" link lands here: show today's protein ideas
   const proteinLink = () => { if (location.hash !== '#protein') return; try { history.replaceState(null, '', location.pathname); } catch (e) {} state.date = AZ.today(); state.proteinOpen = true; if (state.view !== 'log') showView('log'); render();
     setTimeout(() => { const c = document.querySelector('.protein-card'); if (c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); else toast('Protein is on track today ✓'); }, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, Kitchen, usageBy, usageText, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
