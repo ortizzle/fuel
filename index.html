@@ -126,6 +126,13 @@
   .summary .meal-tabs { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 12px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); }
   .meal-tabs button { flex: 1; min-height: 44px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink-mid); background: none; border: 0; padding: 0 2px; } .meal-tabs button.on { background: var(--btn-bg); color: var(--btn-ink); } .meal-tabs button:disabled { opacity: .35; }
   .mt-cap { font-size: 12.5px; color: var(--ink-dim); margin-bottom: 2px; } .mt-cap b { color: var(--ink); }
+  .plan-strip { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; margin-top: 10px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; } .plan-strip .chev { color: var(--ink-dim); font-size: 20px; }
+  .plan-card { margin-bottom: 12px; padding: 14px 16px; } .pc-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .pc-name { font-size: 17px; font-weight: 800; } .pc-k { text-align: right; flex-shrink: 0; } .pc-k b { display: block; font-size: 20px; font-weight: 800; line-height: 1.1; }
+  .plan-card .ps { font-size: 12.5px; color: var(--ink-dim); } .pc-mac { margin-top: 6px; font-size: 13.5px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .pc-mac .mac { justify-content: flex-start; } .pc-why { margin-top: 6px; font-size: 13.5px; color: var(--ink-mid); }
+  .en-ing.pc-ing { margin-top: 10px; grid-template-columns: 1fr; gap: 3px; } .pc-ing .ia { color: var(--ink-dim); } .pc-ing li.buy .in { color: var(--ink-mid); } .pc-ing li.buy::before, .lg.buy { background: none; border: 1.5px solid var(--ink-dim); width: 5px; height: 5px; box-sizing: border-box; }
+  .lg { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin: 0 5px 1px 0; vertical-align: middle; } .lg.buy { margin-left: 12px; }
+  .pc-steps { margin-top: 8px; } .pc-steps summary { min-height: 40px; display: flex; align-items: center; font-weight: 700; font-size: 13.5px; color: var(--accent); cursor: pointer; }
+  .pc-legend { font-size: 11.5px; color: var(--ink-dim); margin-top: 4px; }
   .ways { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 2px; }
   .way-btn { min-height: 60px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; padding: 4px; } .way-btn svg { color: var(--accent); }
   .grp-h { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-dim); } .grp-h .link-btn { text-transform: none; letter-spacing: 0; font-size: 13.5px; min-height: 32px; }
@@ -857,7 +864,7 @@ const Kitchen = {
   me() { const c = this.cfg(); return c ? String(c.playerId || (Howlers.cache() && Howlers.cache().playerId) || '') : ''; },
   name(mid) { if (!mid) return ''; if (mid === this.me()) return 'you'; const p = this.player(mid); return p ? p.name : ''; },
   fullName(mid) { const p = this.player(mid); return p ? p.name : ''; },
-  shared(r) { return r && (r.type === 'pantry' || r.type === 'purchase' || r.type === 'recipe'); },
+  shared(r) { return r && (r.type === 'pantry' || r.type === 'purchase' || r.type === 'recipe' || r.type === 'mealplan'); },
   // The Pack's house colours (its HOUSES table, Jan 2027), so "Added by Kat" reads in Kat's colour.
   HOUSES: { Red: '#9a1010', Orange: '#b4530f', Yellow: '#8a6d00', Green: '#1a4818', Blue: '#1a4a7a', Violet: '#7b3fb0', Pink: '#d44a8a', Gray: '#4b5058', Obsidian: '#1e3858', Copper: '#8b4513', Silver: '#4a5568', White: '#6b6f76' },
   player(mid) { const c = Howlers.cache(); return (c && c.players && c.players.find(x => x.id === String(mid))) || null; },
@@ -3356,6 +3363,7 @@ function openRecipeView(rc) {
     el('div', { class: 'k-h', text: 'Ingredients' }),
     el('div', { class: 'rc-ings' }, (rc.ingredients || []).map(i => el('div', { class: 'rc-ing' }, el('div', {}, el('div', { class: 'pn', text: i.name }), el('div', { class: 'ps', text: i.label + (i.grams ? ' · ' + Math.round(i.grams) + ' g' : '') + ' · ' + (i.group || '') })),
       el('div', { class: 'ps', style: 'text-align:right;white-space:nowrap', text: fmtK(i.per.kcal) + ' kcal' })))),
+    (rc.steps || []).length ? el('details', { class: 'pc-steps', open: true }, el('summary', { text: 'How to make' + (rc.timeMin ? ' · ⏱ ' + rc.timeMin + ' min' : '') }), el('ol', { class: 'en-steps' }, rc.steps.map(t => el('li', { text: t })))) : null,
     rc.notes ? el('div', { class: 'note', style: 'margin-top:10px', text: rc.notes }) : null,
     el('div', { class: 'note', style: 'margin-top:6px', text: 'Whole recipe: ' + fmtK(M.total.kcal) + ' kcal · P ' + Math.round(M.total.protein) + ' · C ' + Math.round(M.total.carbs) + ' · F ' + Math.round(M.total.fat) + ' · Fb ' + Math.round(M.total.fiber || 0) }));
 }
@@ -3429,6 +3437,115 @@ function openRecipeBuilder(existing) {
     el('div', { style: 'height:10px' }), el('div', { class: 'btn-row' }, saveBtn, delBtn));
   drawList(); drawSum();
 }
+/* ---------- Meal planning with Claude (Chris, Jan 1, 2027: "AI to generate some meal planning options? Recipe, time, etc") ----------
+   One call plans N meals sized to the daily targets, built from the At home list first. A plan is a `mealplan` record
+   (shared through the household kitchen like recipes); each meal carries recipe-shaped ingredients, so "Save recipe"
+   makes an ordinary `recipe` (breakdown, Log a serving, Edit all work) and "Add missing to To buy" marks the gaps Ran out. */
+const PLAN_TIME = [['20', '≤ 20 min'], ['40', '≤ 40 min'], ['any', 'Any']];
+function latestPlan() { return Object.values(state.data.records).filter(r => r && r.type === 'mealplan' && !r.deleted).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null; }
+function planPrompt(o) {
+  const T = state.settings.targets, share = o.kind === 'dinner' ? 0.35 : o.kind === 'lunch' ? 0.3 : 0.25;
+  const soon = new Set(kitchenState().soon.map(x => x.r.id));
+  const home = pantryItems().filter(r => !r.out).slice(0, 50).map(r => (soon.has(r.id) ? '[USE SOON] ' : '') + r.name + (r.brand ? ' (' + r.brand + ')' : ''));
+  const out = pantryItems().filter(r => r.out).map(r => r.name).slice(0, 20);
+  const liked = recentFoods(40).slice(0, 25).map(f => f.name);
+  const have = recipes().map(r => r.name).slice(0, 30);
+  return 'Plan ' + o.n + ' different home-cooked ' + o.kind + 's for a household. Each makes ' + o.servings + ' adult servings. ' +
+    (o.time !== 'any' ? 'Each must take ' + o.time + ' minutes or less, start to finish. ' : '') +
+    (profileContext() ? profileContext() + ' ' : '') +
+    'One serving should land near ' + Math.round((Number(T.kcal) || 2000) * share) + ' kcal with at least ' + Math.round((Number(T.protein) || 120) * share) + ' g protein and ' + Math.round((Number(T.fiber) || 28) * share) + ' g fiber, fat no more than ' + Math.round((Number(T.fat) || 70) * share) + ' g: lead with protein and fiber. ' +
+    (home.length ? 'Build from what is at home first, and use [USE SOON] items early in the plan:\n' + home.join('\n') + '\n' : '') +
+    (out.length ? 'Ran out (only if bought again): ' + out.join(', ') + '. ' : '') +
+    (liked.length ? 'Foods they log often, a guide to taste: ' + liked.join(', ') + '. ' : '') +
+    (have.length ? 'Already saved recipes, do not repeat: ' + have.join(', ') + '. ' : '') +
+    (o.notes ? 'Their request: ' + o.notes + '. ' : '') +
+    'Vary the proteins and cuisines. For each ingredient give the amount AS USED in the whole recipe (raw or dry weight), its grams, calories and macros for that amount, and "have": true if it is on the at-home list. Skip water, salt, pepper and spices under 5 kcal. Steps: short, numbered in order, at most 7. ' +
+    'Respond with ONLY valid JSON, no markdown fences: {"meals":[{"name":"dish","time_min":number,"servings":number,"why":"one short line on why it fits","items":[{"name":"ingredient","portion":"amount as used","grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"group":"one of ' + RECIPE_GROUPS.join('|') + '","have":boolean}],"steps":["..."]}]}';
+}
+function parsePlan(raw) {
+  const o = typeof raw === 'string' ? parseJSONLoose(raw) : raw; if (!o || !Array.isArray(o.meals) || !o.meals.length) throw new Error('BAD_JSON');
+  return o.meals.slice(0, 7).map(m => { const r = parseRecipe(m);
+    r.items.forEach((it, i) => { it.have = !!(m.items[i] && m.items[i].have); });
+    return { name: r.name || 'Meal', servings: r.servings || 4, timeMin: Number(m.time_min) > 0 ? Math.round(Number(m.time_min)) : null, why: String(m.why || '').slice(0, 160),
+      ingredients: r.items, steps: (Array.isArray(m.steps) ? m.steps : []).map(x => String(x).slice(0, 240)).slice(0, 10), recipeId: null }; });
+}
+function savePlan(plan) {
+  const now = Date.now(), id = plan.id || 'mpl_' + uid();
+  state.data.records[id] = Object.assign({}, plan, { id, type: 'mealplan', by: plan.by || Kitchen.me() || null, date: plan.date || AZ.today(), createdAt: plan.createdAt || now, updatedAt: now, deleted: false });
+  saveData(); return state.data.records[id];
+}
+function openPlanSheet() {
+  const s = openSheet({ title: 'Plan meals', sub: 'Claude plans them to your targets, from what\'s at home' });
+  const o = { kind: 'dinner', n: 5, servings: 4, time: '40', notes: '' };
+  const status = el('div', { class: 'hidden' });
+  const notes = el('input', { type: 'text', placeholder: 'e.g. kid-friendly, no pork, one slow-cooker night', 'aria-label': 'Anything else', autocomplete: 'off' });
+  const go = el('button', { class: 'btn primary', type: 'button', text: 'Plan 5 dinners' });
+  const label = () => { go.textContent = 'Plan ' + o.n + ' ' + o.kind + (o.n === 1 ? '' : 's'); };
+  const nHome = pantryItems().filter(r => !r.out).length;
+  addKids(s.body,
+    el('div', { class: 'field' }, el('label', { text: 'Which meal' }), segControl([['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']], o.kind, v => { o.kind = v; label(); })),
+    el('div', { class: 'grid-2' },
+      el('div', { class: 'field' }, el('label', { text: 'How many' }), stepper({ value: o.n, min: 1, max: 7, onChange: v => { o.n = Math.round(v); label(); } })),
+      el('div', { class: 'field' }, el('label', { text: 'Servings each' }), stepper({ value: o.servings, min: 1, max: 12, onChange: v => { o.servings = Math.round(v); } }))),
+    el('div', { class: 'field' }, el('label', { text: 'Time to make' }), segControl(PLAN_TIME, o.time, v => { o.time = v; })),
+    el('div', { class: 'field' }, el('label', { text: 'Anything else (optional)' }), notes),
+    el('div', { class: 'note', text: (nHome ? 'Builds from the ' + nHome + ' foods on your At home list first. ' : 'Tip: an At home list makes the plan use what you have. ') + 'One Claude call, about 20–40 seconds.' }),
+    status, go);
+  go.addEventListener('click', async () => {
+    o.notes = notes.value.trim(); go.disabled = true; statusLine(status, 'Planning ' + o.n + ' ' + o.kind + 's… 20–40 seconds', 'busy');
+    try { const meals = parsePlan(await AI.json(planPrompt(o), { tier: 'default' }));
+      const plan = savePlan({ kind: o.kind, servings: o.servings, time: o.time, notes: o.notes, meals }); openPlanView(plan); }
+    catch (e) { statusLine(status, aiErrorMessage(e), 'err'); go.disabled = false; }
+  });
+  (async () => { await AI.ready; if (!AI.mode()) { go.disabled = true; statusLine(status, 'Planning needs the Claude key (Settings → Household).', 'err'); } })();
+}
+function planMissing(plan) {
+  const seen = new Map();
+  for (const m of plan.meals) for (const i of m.ingredients) if (!i.have && !pantryOf({ name: i.name, brand: '' })) { const k = i.name.toLowerCase(); if (!seen.has(k)) seen.set(k, { name: i.name, label: i.label, meals: [] }); seen.get(k).meals.push(m.name); }
+  return Array.from(seen.values());
+}
+function openPlanView(plan) {
+  const s = openSheet({ title: plan.meals.length + ' ' + (plan.kind || 'meal') + 's', sub: 'Planned ' + AZ.pretty(plan.date) + ' · ' + (plan.servings || 4) + ' servings each' });
+  const T = state.settings.targets, picked = el('div');
+  const draw = () => {
+    clear(s.body);
+    if (plan.by && Kitchen.fullName(plan.by)) s.body.appendChild(el('div', { style: 'margin-bottom:8px' }, byChip(plan.by, 'Planned by')));
+    plan.meals.forEach((m, idx) => {
+      const rc = { name: m.name, servings: m.servings, ingredients: m.ingredients }, M = recipeMath(rc), saved = m.recipeId && state.data.records[m.recipeId] && !state.data.records[m.recipeId].deleted;
+      const haveN = m.ingredients.filter(i => i.have || pantryOf({ name: i.name, brand: '' })).length;
+      const steps = el('details', { class: 'pc-steps' }, el('summary', { text: 'How to make · ' + m.steps.length + ' steps' }), el('ol', { class: 'en-steps' }, m.steps.map(t => el('li', { text: t }))));
+      s.body.appendChild(el('div', { class: 'card plan-card' },
+        el('div', { class: 'pc-top' }, el('div', { style: 'min-width:0' }, el('div', { class: 'pc-name', text: m.name }),
+          el('div', { class: 'ps' }, (m.timeMin ? '⏱ ' + m.timeMin + ' min · ' : '') + 'makes ' + m.servings + ' · ' + haveN + ' of ' + m.ingredients.length + ' at home')),
+          el('div', { class: 'pc-k' }, el('b', { text: fmtK(M.each.kcal) }), el('span', { class: 'ps', text: 'kcal / serving' }))),
+        el('div', { class: 'pc-mac' }, macroText(M.each, 1, 'short'), T.kcal ? el('span', { class: 'ps', text: Math.round(M.each.kcal / T.kcal * 100) + '% of your day' }) : null),
+        m.why ? el('div', { class: 'pc-why', text: m.why }) : null,
+        el('ul', { class: 'en-ing pc-ing' }, m.ingredients.map(i => el('li', { class: (i.have || pantryOf({ name: i.name, brand: '' })) ? 'have' : 'buy' }, el('span', { class: 'in', text: i.name }), i.label ? el('span', { class: 'ia', text: ' · ' + i.label.replace(/\s*\(\d+\s*g\)\s*$/, '') }) : null))),
+        el('div', { class: 'pc-legend' }, el('span', { class: 'lg have' }), 'at home', el('span', { class: 'lg buy' }), 'to buy'),
+        m.steps.length ? steps : null,
+        el('div', { class: 'btn-row', style: 'margin-top:10px' },
+          saved ? el('button', { class: 'btn', type: 'button', text: 'Open recipe', onclick: () => openRecipeView(state.data.records[m.recipeId]) })
+            : el('button', { class: 'btn', type: 'button', text: 'Save recipe', onclick: () => { const r = saveRecipe({ name: m.name, servings: m.servings, ingredients: m.ingredients.map(({ have, ...x }) => x), steps: m.steps, timeMin: m.timeMin, notes: m.why });
+                m.recipeId = r.id; plan = savePlan(plan); toast('Saved to Recipes'); draw(); } }),
+          el('button', { class: 'btn primary', type: 'button', text: 'Log a serving', onclick: () => { renderProductCard(picked, recipeProduct(Object.assign({ id: m.recipeId || null }, rc)), { source: 'recipe', onAdded: () => closeSheet() }); picked.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }))));
+    });
+    s.body.appendChild(picked);
+    const miss = planMissing(plan);
+    const shop = el('div', { class: 'card plan-card' }, el('div', { class: 'pc-name', text: miss.length ? 'To buy for this plan · ' + miss.length : 'Everything is at home ✓' }));
+    if (miss.length) {
+      shop.append(el('ul', { class: 'en-ing' }, miss.map(x => el('li', { text: x.name + (x.meals.length > 1 ? ' · ' + x.meals.length + ' meals' : '') }))),
+        el('button', { class: 'btn', type: 'button', style: 'margin-top:10px', text: 'Add ' + miss.length + ' to the To buy list', onclick: () => {
+          const now = Date.now();
+          for (const x of miss) { const f = { name: x.name, brand: '', per: cleanPer({}), serving: { label: x.label || '1' }, source: 'plan' }; setAtHome(f, true); const r = state.data.records[pantryId(f)]; Object.assign(r, { out: true, planned: true, updatedAt: now }); }
+          saveData(); toast('Added to To buy · Kitchen card'); draw(); } }));
+    }
+    s.body.appendChild(shop);
+    s.body.appendChild(el('div', { class: 'btn-row', style: 'margin-top:12px' },
+      el('button', { class: 'btn ghost', type: 'button', text: 'Plan again', onclick: () => openPlanSheet() }),
+      el('button', { class: 'btn ghost', type: 'button', text: 'Delete plan', onclick: () => { state.data.records[plan.id] = Object.assign({}, plan, { deleted: true, updatedAt: Date.now() }); saveData(); closeSheet(); toast('Plan deleted'); } })));
+  };
+  draw();
+}
 function renderRecipesTab(pane) {
   const search = el('input', { type: 'search', placeholder: 'Search recipes…', 'aria-label': 'Search recipes', autocomplete: 'off' }), body = el('div');
   const draw = () => {
@@ -3442,7 +3559,11 @@ function renderRecipesTab(pane) {
           Kitchen.on() && rc.by ? el('span', { style: 'display:block;margin-top:4px' }, byChip(rc.by, 'By')) : null)); })));
   };
   search.addEventListener('input', draw);
-  pane.append(el('button', { class: 'btn primary', type: 'button', text: '＋ New recipe', onclick: () => openRecipeBuilder() }), el('div', { style: 'height:10px' }), search, el('div', { style: 'height:8px' }), body);
+  const plan = latestPlan();
+  addKids(pane, el('div', { class: 'btn-row' }, el('button', { class: 'btn primary', type: 'button', text: '＋ New recipe', onclick: () => openRecipeBuilder() }),
+      el('button', { class: 'btn', type: 'button', onclick: () => openPlanSheet() }, svgIcon(ICON.spark, 18), 'Plan meals')),
+    plan ? el('button', { class: 'plan-strip', type: 'button', onclick: () => openPlanView(plan) }, el('span', {}, el('b', { text: 'Meal plan' }), el('span', { class: 'ps', text: ' · ' + plan.meals.length + ' meals · ' + AZ.pretty(plan.date) + (plan.by && Kitchen.fullName(plan.by) ? ' · by ' + Kitchen.fullName(plan.by) : '') })), el('span', { class: 'chev', text: '›' })) : null,
+    el('div', { style: 'height:10px' }), search, el('div', { style: 'height:8px' }), body);
   draw();
 }
 function renderRecentTab(pane, switchTab) {
@@ -4326,7 +4447,7 @@ function init() {
   const proteinLink = () => { if (location.hash !== '#protein') return; try { history.replaceState(null, '', location.pathname); } catch (e) {} state.date = AZ.today(); if (state.view !== 'log') showView('log'); render(); setTimeout(openEatNowSheet, 300); };
   proteinLink(); window.addEventListener('hashchange', proteinLink);
 }
-window.Fuel = { state, renderWelcome, welcomeSteps, openKeySheet, recipes, recipeMath, parseRecipe, saveRecipe, openRecipeBuilder, openRecipeView, renderRecipesTab, recipePrompt, Kitchen, usageBy, usageText, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
+window.Fuel = { state, openPlanSheet, openPlanView, parsePlan, planPrompt, latestPlan, renderWelcome, welcomeSteps, openKeySheet, recipes, recipeMath, parseRecipe, saveRecipe, openRecipeBuilder, openRecipeView, renderRecipesTab, recipePrompt, Kitchen, usageBy, usageText, normReceipt, applyReceipt, purchases, costIndex, entryCost, kitchenState, servingsUsed, openReceiptSheet, renderKitchen, receiptPrompt, openShelfPhotoSheet, renderShelfResults, parseShelf, shelfPrompt, pantryItems, setAtHome, setPantryOut, pantryOf, renderHomeTab, pantryId, openEatNowSheet, eatNowPrompt, parseEatNow, eatNowLeft, AZ, Store, parseEstimate, plainFoodRef, renderProteinIdeas, proteinIdeaFoods, Howlers, KV, mergeStored, mergeRecords, currentWeightLb, weightNudge, workoutKcal, profileContext, driveData, saveData, adoptStored, estimateTargets, withPackGoal, packGoalLb, openTargetsSheet, movementAverage, ACTIVITY, GOAL_MODES, addWorkout, updateWorkout, deleteWorkout, workoutsFor, dayMovement, workoutKcal, parseCSV, parsePelotonCSV, importWorkouts, importFromHowlers, openMoveSheet, profileContext, KINDS, getSummary, saveSummary, dropSummary, daySummaryId, rangeSummaryId, dayFingerprint, rangeFingerprint, summarizeDay, recentFoods, savedMeals, saveMealFrom, deleteSavedMeal, logSavedMeal, photoTimestamp, parseExifDate, guessMeal, defaultContext, addEntry, updateEntry, deleteEntry, entriesFor, dayTotals, computeStats, render, renderInsights, showView, Scanner, FoodDB, AI, parseEstimate, parseJSONLoose, normalizeOFF, normalizeUSDA, normalizeBarcode, upcEToA, codeVariants, openScanSheet, openPhotoSheet, openAddSheet, openEditSheet, openSettings, seedSampleDays, applyScheme, closeSheet, MEALS, CONTEXTS };
 init();
 })();
 </script>
